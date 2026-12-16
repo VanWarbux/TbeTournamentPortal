@@ -171,9 +171,9 @@ function upcomingDeadlines(now=new Date()){
         <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place||'Ort offen')}</span>
         ${deadlineLabel(t.deadline,now)}</button></li>`).join('');
     return `<section class="upcoming"><div class="deadline-head"><h3>Meldeschluss in den nächsten 3 Tagen</h3>
-        <button onclick="showTemplate()" aria-controls="whatsapp">WhatsApp-Vorlage · 30 Tage</button></div>
+        ${me.admin?`<button onclick="copyTemplate()">WhatsApp-Vorlage kopieren · 30 Tage</button>`:''}</div>
         ${items?`<ul>${items}</ul>`:'<small>Heute und in den nächsten drei Tagen endet keine bekannte Meldefrist.</small>'}
-        <div id="whatsapp" hidden></div></section>`;
+        ${me.admin?'<div id="whatsapp" role="status"></div>':''}</section>`;
 }
 function whatsappText(now=new Date()){
     const today=berlinToday(now),last=plusDays(today,30);
@@ -184,27 +184,23 @@ function whatsappText(now=new Date()){
     return ['🏸 *Offene Turniere der nächsten 30 Tage*',...lines,
         'Wer möchte mitspielen? Tragt euren Wunsch bitte rechtzeitig im Turnierportal ein: '+location.origin+'/'].join('\n\n');
 }
-function showTemplate(){
+async function copyTemplate(){
+    if(!me.admin)return;
     const panel=document.getElementById('whatsapp');
     const text=whatsappText();
-    panel.hidden=false;
-    panel.innerHTML=(text?`<label>WhatsApp-Text für Vereinsmitglieder
-        <textarea id="draft"></textarea></label>
-        <button onclick="copyTemplate()">Text kopieren</button>`:
-        '<p>Für die nächsten 30 Tage gibt es keine offenen Turniere in der Mitgliederansicht.</p>')+
-        '<button class="secondary" onclick="this.parentElement.hidden=true">Schließen</button> <span role="status"></span>';
-    if(text)panel.querySelector('textarea').value=text;
-}
-async function copyTemplate(){
-    const draft=document.getElementById('draft');
-    const status=document.querySelector('#whatsapp [role=status]');
+    if(!text){
+        panel.textContent='Keine offenen Turniere für Mitglieder in den nächsten 30 Tagen. Zwischenablage unverändert.';
+        return;
+    }
     try{
-        await navigator.clipboard.writeText(draft.value);
-        status.textContent='Text kopiert';
+        await navigator.clipboard.writeText(text);
+        panel.textContent='WhatsApp-Vorlage in die Zwischenablage kopiert.';
     }catch{
+        panel.innerHTML='<label>Automatisches Kopieren blockiert. Bitte den markierten Text manuell kopieren.<textarea id="draft" readonly></textarea></label>';
+        const draft=panel.querySelector('textarea');
+        draft.value=text;
         draft.focus();
         draft.select();
-        status.textContent='Text ist markiert. Bitte manuell kopieren.';
     }
 }
 function jumpToEvent(id,registrations=false){
