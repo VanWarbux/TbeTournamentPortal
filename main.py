@@ -11,6 +11,10 @@ from schedules import backfill_schedules
 from importer import allowed_event, run_import, parse, AGES
 from pathlib import Path
 import hashlib
+import base64
+import hmac
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi.responses import JSONResponse
 import csv
 
 from sqlalchemy.engine import make_url
@@ -21,6 +25,8 @@ else:
     database = URL.create('postgresql+psycopg', username='postgres', password=os.environ['DB_PASSWORD'],
                           host=os.getenv('DB_HOST','localhost'), database='portal')
 engine = create_engine(database, pool_pre_ping=True)
+club_cipher = Fernet(base64.urlsafe_b64encode(hmac.digest(
+    os.environ['SESSION_SECRET'].encode(), b'tbe/club-code/v1', 'sha256')))
 ph=PasswordHasher(); signer=URLSafeTimedSerializer(os.environ['SESSION_SECRET']); lock=threading.Lock(); attempts={}
 def query(sql, **params):
     with engine.begin() as c:
@@ -34,6 +40,7 @@ def initialize():
              WHERE status IN ('Interessiert','Bestätigt','Zugelassen','Warteliste','Abgeschlossen')""")
     query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tournament_link TEXT, ADD COLUMN IF NOT EXISTS start_date DATE')
     query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS state TEXT, ADD COLUMN IF NOT EXISTS event_type TEXT, ADD COLUMN IF NOT EXISTS organizer TEXT')
+    query('ALTER TABLE settings ADD COLUMN IF NOT EXISTS encrypted_code TEXT')
     query('INSERT INTO settings VALUES (:k,:v) ON CONFLICT DO NOTHING',k='code',v=ph.hash(os.environ['REGISTRATION_CODE']))
     first=os.environ['ADMIN_FIRST']; last=os.environ['ADMIN_LAST']; query('INSERT INTO users(first,last,login,password,admin) VALUES (:f,:l,:n,:p,true) ON CONFLICT DO NOTHING',f=first,l=last,n=login(first,last),p=ph.hash(os.environ['ADMIN_PASSWORD']))
 def login(f,l): return ' '.join((f+' '+l).casefold().split())
@@ -108,9 +115,11 @@ def throttle(r):
 def register(r:Request,d:dict):
     throttle(r); f=str(d.get('first','')).strip(); l=str(d.get('last','')).strip(); p=str(d.get('password',''))
     if not f or not l or len(f)>80 or len(l)>80 or not p: raise HTTPException(400,'Name und Passwort erforderlich')
-    if not verify(query("SELECT value FROM settings WHERE key='code'")[0]['value'],str(d.get('code',''))): raise HTTPException(403,'Falscher Vereinscode')
+    current=query("SELECT value FROM settings WHERE key='code'")[0]['value']
+    if not verify(current,str(d.get('code',''))): raise HTTPException(403,'Falscher Vereinscode')
     rows=query('INSERT INTO users(first,last,login,password) VALUES (:f,:l,:n,:p) ON CONFLICT DO NOTHING RETURNING id',f=f,l=l,n=login(f,l),p=ph.hash(p))
     if not rows: raise HTTPException(409,'Name bereits registriert')
+    remember_club_code(str(d['code']),current)
     return {'ok':True}
 @app.post('/api/login')
 def sign_in(r:Request,d:dict):
@@ -192,11 +201,48 @@ def edit_user(r:Request,d:dict):
     elif isinstance(d.get('password'), str) and d['password']: query('UPDATE users SET password=:p WHERE id=:id',p=ph.hash(d['password']),id=uid)
     else: raise HTTPException(400,'Ungültige Aktion')
     return {'ok':True}
+def encrypt_club_code(value):
+    return club_cipher.encrypt(value.encode()).decode()
+
+
+def remember_club_code(value, current_hash):
+    query("UPDATE settings SET encrypted_code=:encrypted WHERE key='code' AND value=:hash",
+          encrypted=encrypt_club_code(value), hash=current_hash)
+
+
+@app.get('/api/admin/code')
+def read_club_code(r:Request):
+    user(r,True)
+    row=query("SELECT value,encrypted_code FROM settings WHERE key='code'")[0]
+    value = os.environ['REGISTRATION_CODE']
+    if row['encrypted_code']:
+        try:
+            value = club_cipher.decrypt(row['encrypted_code'].encode()).decode()
+        except InvalidToken:
+            pass
+    if not verify(row['value'],value):
+        value = None
+    return JSONResponse({'code':value},headers={'Cache-Control':'private, no-store'})
+
+
 @app.post('/api/admin/code')
 def code(r:Request,d:dict):
     user(r,True)
-    if len(d['code'])<8: raise HTTPException(400,'Mindestens 8 Zeichen')
-    query("UPDATE settings SET value=:v WHERE key='code'",v=ph.hash(d['code'])); return {'ok':True}
+    value=d.get('code')
+    if not isinstance(value,str) or not value:
+        raise HTTPException(400,'Vereinscode erforderlich')
+    if d.get('confirm_only'):
+        current=query("SELECT value FROM settings WHERE key='code'")[0]['value']
+        if not verify(current,value):
+            raise HTTPException(400,'Der eingegebene Code stimmt nicht mit dem aktiven Vereinscode überein.')
+        remember_club_code(value,current)
+    else:
+        if len(value)<8:
+            raise HTTPException(400,'Mindestens 8 Zeichen')
+        query("UPDATE settings SET value=:v,encrypted_code=:encrypted WHERE key='code'",
+              v=ph.hash(value),encrypted=encrypt_club_code(value))
+    return {'ok':True}
+
 MAIL_FILE = Path('/run/secrets/tbe_gmail.json')
 
 @app.post('/api/admin/mail/{mode}')

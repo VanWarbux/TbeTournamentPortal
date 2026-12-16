@@ -33,10 +33,34 @@ async function showImport(){
     if(status.running)setTimeout(()=>act(showImport),2000);
 }
 async function admin(){await act(async()=>{let users;[users,ts,rs]=await Promise.all([api('admin/users'),api('tournaments'),api('registrations')]);root.innerHTML=`<section><button onclick="act(refresh)">Zurück</button><h2>Administration</h2><div id="pendingRequests">${openRequests()}</div></section><section>
-<h3>E-Mail-Versand</h3><div id="mailControls"></div></section><section><h3>Turnierimport</h3><div id="importStatus" aria-live="polite"></div>
+<h3>Vereinscode</h3>
+<div id="clubCode" aria-live="polite"></div>
+<form id="confirmCode" hidden onsubmit="event.preventDefault();saveClubCode(this,true)">
+<label>Aktueller Vereinscode <input name="code" autocomplete="off" required></label><button>Code bestätigen</button></form>
+<details><summary>Vereinscode ändern</summary>
+<form onsubmit="event.preventDefault();saveClubCode(this,false)"><input name="code" autocomplete="off" placeholder="Neuer Vereinscode" minlength="8" required><button>Code ändern</button></form></details>
+</section><section><h3>E-Mail-Versand</h3><div id="mailControls"></div></section><section><h3>Turnierimport</h3><div id="importStatus" aria-live="polite"></div>
 <p>Automatische Aktualisierung bei einer geänderten Turniere.csv auf GitHub (main).</p>
-<button onclick="edit()">Turnier manuell anlegen</button><form onsubmit="event.preventDefault();act(async()=>{await api('admin/code',{code:this.code.value});alert('Code geändert');this.reset()})"><input name="code" type="password" placeholder="Neuer Vereinscode" minlength="8" required><button>Code ändern</button></form></section><section><h3>Benutzer</h3>${users.map(u=>`<p>${esc(u.first)} ${esc(u.last)} ${u.admin?'(Admin)':''} <button onclick="resetUser(${u.id})">Passwort setzen</button>${!u.admin?`<button onclick="deleteUser(${u.id})">Löschen</button>`:''}</p>`).join('')}</section>`;await showImport()})}
+<button onclick="edit()">Turnier manuell anlegen</button></section><section><h3>Benutzer</h3>${users.map(u=>`<p>${esc(u.first)} ${esc(u.last)} ${u.admin?'(Admin)':''} <button onclick="resetUser(${u.id})">Passwort setzen</button>${!u.admin?`<button onclick="deleteUser(${u.id})">Löschen</button>`:''}</p>`).join('')}</section>`;await Promise.all([showImport(),showClubCode()])})}
 function resetUser(id){let password=prompt('Neues Passwort');if(password)act(async()=>{await api('admin/user',{id,password});alert('Passwort gesetzt')})}
 function deleteUser(id){if(confirm('Konto und Teilnahmen löschen?'))act(async()=>{await api('admin/user',{id,delete:true});await admin()})}
 function edit(id){let t=ts.find(x=>x.id===id)||{source:'manual:'+crypto.randomUUID(),competitions:[]};root.innerHTML=`<section><button onclick="render()">Zurück</button><h2>Turnier bearbeiten</h2><form id="edit">${['source','name','place','dates','minutes','distance_km','category','organizer','pdf','note'].map(k=>`<label>${({dates:'Datum (TT.MM.JJJJ)',organizer:'Veranstalter (bei Meisterschaften HES)',category:'Kategorie (z. B. C1)',distance_km:'Entfernung in km',minutes:'Fahrzeit in Minuten'})[k]||k}<br><input name="${k}" value="${esc(t[k])}" ${k==='source'?'readonly':''}></label><br>`).join('')}<label>Turnierart<br><select name="event_type">${opts(['','Rangliste','Meisterschaft'],t.event_type)}</select></label><br><label>Meldeschluss<br><input type="date" name="deadline" value="${esc(t.deadline)}"></label><br><label><input type="checkbox" name="recommended" ${t.recommended?'checked':''}>Empfohlen</label><label><input type="checkbox" name="hidden" ${t.hidden?'checked':''}>Ausgeblendet</label><p>Konkurrenzen (JSON)</p><textarea name="competitions">${esc(JSON.stringify(t.competitions,null,2))}</textarea><button>Speichern</button></form></section>`;document.querySelector('#edit').onsubmit=e=>{e.preventDefault();act(async()=>{let d=Object.fromEntries(new FormData(e.target));d.minutes=d.minutes===''?null:Number(d.minutes);d.competitions=JSON.parse(d.competitions);d.recommended=!!d.recommended;d.hidden=!!d.hidden;await api('admin/tournament',d);await refresh()})}}
 boot().catch(e=>root.textContent=e.message);
+
+async function showClubCode(){
+    const panel=document.querySelector('#clubCode');
+    const {code}=await api('admin/code');
+    if(!panel.isConnected)return;
+    document.querySelector('#confirmCode').hidden=code!==null;
+    panel.innerHTML=code===null
+        ?'<p>Der bisherige Code ist nur als Prüfwert gespeichert. Bestätige ihn einmal oder warte auf die nächste erfolgreiche Registrierung.</p>'
+        :`<p>Aktueller Vereinscode <strong style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(code)}</strong></p>`;
+}
+function saveClubCode(form,confirmOnly){
+    act(async()=>{
+        await api('admin/code',{code:form.elements.code.value,confirm_only:confirmOnly});
+        form.reset();
+        if(!confirmOnly)form.closest('details').open=false;
+        await showClubCode();
+    });
+}

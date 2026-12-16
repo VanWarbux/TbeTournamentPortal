@@ -8,3 +8,4 @@ beautifulsoup4
 pymupdf
 python-multipart
 itsdangerous
+cryptography
