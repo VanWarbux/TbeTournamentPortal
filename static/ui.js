@@ -37,6 +37,7 @@ function updatePartner(form){
     const {discipline,partner}=form.elements;
     const paired=['Doppel','Mixed'].includes(discipline.value);
     partner.hidden=partner.disabled=!paired;
+    partner.required=paired;
     if(!paired)partner.value='';
     form.querySelector('button').disabled=!discipline.value;
 }
@@ -46,7 +47,7 @@ function registrationForm(t){
     return `<form class="wish" onsubmit="event.preventDefault();register(this,${t.id})">
         <select required aria-label="Altersklasse" name="age" onchange="updateDisciplines(this.form,${t.id})"><option value="">Altersklasse wählen</option>${opts(available)}</select>
         <select required aria-label="Disziplin" name="discipline" disabled onchange="updatePartner(this.form)"><option value="">Disziplin wählen</option></select>
-        <input hidden disabled name="partner" placeholder="Partner (optional)"><button disabled>Teilnahmewunsch</button></form>`;
+        <input hidden disabled name="partner" aria-label="Partner" placeholder="Vorname des Partners (Verein bei fremden Spielern)" maxlength="150" pattern=".*\\S.*" title="Bitte gib den Vornamen des Partners an."><button disabled>Teilnahmewunsch</button></form>`;
 }
 function matches(t){
     return (me.admin||!t.hidden) && (!selectedLevels.size||selectedLevels.has(level(t))) &&

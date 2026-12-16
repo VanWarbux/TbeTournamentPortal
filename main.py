@@ -184,7 +184,12 @@ def registration(r:Request,d:dict):
     else:
         if not any(c.get('age') == age and c.get('discipline') == disc for c in t[0]['competitions']):
             raise HTTPException(400,'Diese Konkurrenz wird nicht angeboten')
-        partner = str(d.get('partner',''))[:150] if disc in ('Doppel','Mixed') else ''
+        partner = ''
+        if disc in ('Doppel','Mixed'):
+            name = d.get('partner')
+            if not isinstance(name, str) or not name.strip():
+                raise HTTPException(400,'Bitte gib den Vornamen des Partners an.')
+            partner = name.strip()[:150]
         saved=query("""INSERT INTO registrations VALUES (:u,:t,:a,:d,:p,'Möchte spielen')
                        ON CONFLICT(user_id,tournament_id,age,discipline)
                        DO UPDATE SET partner=excluded.partner,status=excluded.status

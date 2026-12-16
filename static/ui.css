@@ -98,3 +98,5 @@ html.dark{color-scheme:dark;background:#101815}
 .dark .soon{background:#514414;color:#ffe480}
 .dark .urgent{background:#61262b;color:#ffb9b9}
 .dark :is(article,[id^="meldungen-"]):focus{outline-color:#96e6bc}
+
+.wish input[name="partner"]{box-sizing:border-box;width:min(46ch,calc(100% - 8px));max-width:100%}
