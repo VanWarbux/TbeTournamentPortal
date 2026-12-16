@@ -15,3 +15,8 @@
 .meta{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .wish{margin:12px 0}
 button:disabled{cursor:not-allowed;background:#65746b;opacity:.65}
+.schedule{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;min-width:145px;max-width:430px}
+.schedule strong{color:#174c3d}
+.schedule small:not(.tag){flex-basis:100%}
+.schedule .tag,.schedule a{font-size:.8rem}
+.schedule .tag{padding:3px 7px}

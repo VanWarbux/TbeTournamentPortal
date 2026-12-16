@@ -86,3 +86,21 @@ function markRegistered(button,tid){
         }finally{button.disabled=false}
     });
 }
+
+function scheduleCell(t,c){
+    const labels={'Nur Spieltag':'Uhrzeit offen','Platzhalter':'Ausschreibung folgt','Unklar':'Unklar','Prüfen':'Bitte prüfen'};
+    const kind=c.timing;
+    const uncertain=['Prüfen','Unklar'].includes(kind);
+    const time=c.start||c.time_hint;
+    const info=kind==='Startzeit'?'':(labels[kind]||kind);
+    const note=kind==='Platzhalter'?'':c.schedule_note;
+    const source=t.pdf&&Number.isInteger(c.page)?link(t.pdf.split('#')[0]+'#page='+c.page,'PDF S. '+c.page):'';
+    return `<div class="schedule">
+        ${c.day?esc(c.day):''}
+        ${time?`<strong>${esc(time)}${/^\d{2}:\d{2}$/.test(time)?' Uhr':''}</strong>`:''}
+        ${info?`<small class="tag ${uncertain?'urgent':time?'soon':''}">${esc(info)}</small>`:''}
+        ${!kind&&!time?'Uhrzeit offen':''}
+        ${note?`<small>${esc(note)}</small>`:''}
+        ${source}
+    </div>`;
+}

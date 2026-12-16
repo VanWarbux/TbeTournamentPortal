@@ -1,3 +1,4 @@
+from schedules import apply_schedule
 from routing import calculate, destination
 import csv, hashlib, io, json, os
 from datetime import datetime, timezone
@@ -71,9 +72,10 @@ def run_import(q, rows):
         old = q('SELECT * FROM tournaments WHERE source=:s', s=t['source'])
         old = old[0] if old else {}
         minutes, km = routes.get(destination(t), (old.get('minutes'), old.get('distance_km')))
-        comps, fp = t['competitions'], ''
-        pdf = t['pdf']
-        if pdf and minutes is not None and minutes < 120:
+        fp = ''
+        reviewed = apply_schedule(t)
+        comps, pdf = t['competitions'], t['pdf']
+        if not reviewed and pdf and minutes is not None and minutes < 120:
             url = urlparse(pdf)
             if url.scheme == 'https' and url.hostname in ('www.dbv-mitte.de','turniere.badminton.de') and url.path.lower().endswith('.pdf'):
                 try:

@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text, URL
 from argon2 import PasswordHasher
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from contextlib import asynccontextmanager
+from schedules import backfill_schedules
 from importer import run_import, parse, AGES
 from pathlib import Path
 from fastapi import UploadFile
@@ -62,6 +63,7 @@ def start_import(data):
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    backfill_schedules(query)
     source = Path(__file__).with_name('Turniere.csv')
     if source.exists() and not query("SELECT value FROM settings WHERE key='last_import'"):
         start_import(source.read_bytes())
