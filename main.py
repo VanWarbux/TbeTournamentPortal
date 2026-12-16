@@ -1,0 +1,188 @@
+import os, secrets, time, threading, json
+from datetime import datetime
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import create_engine, text, URL
+from argon2 import PasswordHasher
+from itsdangerous import URLSafeTimedSerializer, BadSignature
+from contextlib import asynccontextmanager
+from importer import run_import, parse, AGES
+from pathlib import Path
+from fastapi import UploadFile
+import csv
+
+engine=create_engine(URL.create('postgresql+psycopg',username='postgres',password=os.environ['DB_PASSWORD'],host=os.getenv('DB_HOST','localhost'),database='portal'),pool_pre_ping=True)
+ph=PasswordHasher(); signer=URLSafeTimedSerializer(os.environ['SESSION_SECRET']); lock=threading.Lock(); attempts={}
+def query(sql, **params):
+    with engine.begin() as c:
+        r=c.execute(text(sql),params)
+        return [dict(x) for x in r.mappings()] if r.returns_rows else []
+def initialize():
+    for sql in ["CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY, first TEXT NOT NULL,last TEXT NOT NULL, login TEXT UNIQUE NOT NULL, password TEXT NOT NULL, admin BOOLEAN DEFAULT false)","CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)","CREATE TABLE IF NOT EXISTS tournaments(id SERIAL PRIMARY KEY, source TEXT UNIQUE NOT NULL, name TEXT NOT NULL, place TEXT NOT NULL, dates TEXT NOT NULL, minutes INTEGER, pdf TEXT, competitions JSONB DEFAULT '[]', recommended BOOLEAN DEFAULT false, hidden BOOLEAN DEFAULT false, note TEXT DEFAULT '', fingerprint TEXT DEFAULT '')","CREATE TABLE IF NOT EXISTS registrations(user_id INTEGER REFERENCES users ON DELETE CASCADE,tournament_id INTEGER REFERENCES tournaments ON DELETE CASCADE, age TEXT NOT NULL, discipline TEXT NOT NULL, partner TEXT DEFAULT '', status TEXT DEFAULT 'Möchte spielen', PRIMARY KEY(user_id,tournament_id,age,discipline))"]: query(sql)
+    query("ALTER TABLE registrations ALTER COLUMN status SET DEFAULT 'Möchte spielen'")
+    query("""UPDATE registrations SET status=CASE WHEN status IN ('Interessiert','Bestätigt')
+             THEN 'Möchte spielen' ELSE 'Gemeldet' END
+             WHERE status IN ('Interessiert','Bestätigt','Zugelassen','Warteliste','Abgeschlossen')""")
+    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tournament_link TEXT, ADD COLUMN IF NOT EXISTS start_date DATE')
+    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION')
+    query('INSERT INTO settings VALUES (:k,:v) ON CONFLICT DO NOTHING',k='code',v=ph.hash(os.environ['REGISTRATION_CODE']))
+    first=os.environ['ADMIN_FIRST']; last=os.environ['ADMIN_LAST']; query('INSERT INTO users(first,last,login,password,admin) VALUES (:f,:l,:n,:p,true) ON CONFLICT DO NOTHING',f=first,l=last,n=login(first,last),p=ph.hash(os.environ['ADMIN_PASSWORD']))
+def login(f,l): return ' '.join((f+' '+l).casefold().split())
+def verify(h,p):
+    try: return ph.verify(h,p)
+    except Exception: return False
+def job(data):
+    try:
+        run_import(query, parse(data))
+    except (ValueError, csv.Error) as e:
+        query("INSERT INTO settings VALUES ('import_status',:v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",v='CSV-Fehler: '+str(e)[:500])
+    except Exception:
+        query("INSERT INTO settings VALUES ('import_status','Import abgebrochen') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        raise
+    finally:
+        lock.release()
+
+def start_import(data):
+    if not lock.acquire(False):
+        raise HTTPException(409,'Ein Import läuft bereits')
+    try:
+        threading.Thread(target=job,args=(data,),daemon=True).start()
+    except Exception:
+        lock.release()
+        raise
+
+@asynccontextmanager
+async def lifespan(app):
+    initialize()
+    source = Path(__file__).with_name('Turniere.csv')
+    if source.exists() and not query("SELECT value FROM settings WHERE key='last_import'"):
+        start_import(source.read_bytes())
+    yield
+app=FastAPI(lifespan=lifespan)
+@app.middleware('http')
+async def csrf(request,call_next):
+    if request.method not in ('GET','HEAD','OPTIONS'):
+        if request.headers.get('x-portal')!='1':
+            from fastapi.responses import JSONResponse
+            return JSONResponse({'detail':'Ungültige Anfrage'},403)
+    return await call_next(request)
+def user(r,admin=False):
+    try: uid=signer.loads(r.cookies.get('session',''),max_age=86400*7)
+    except BadSignature: raise HTTPException(401,'Bitte anmelden')
+    rows=query('SELECT id,first,last,admin FROM users WHERE id=:id',id=uid)
+    if not rows or (admin and not rows[0]['admin']): raise HTTPException(403,'Kein Zugriff')
+    return rows[0]
+def throttle(r):
+    key=r.client.host; now=time.monotonic(); a=[t for t in attempts.get(key,[]) if now-t<300]
+    if len(a)>=15: raise HTTPException(429,'Bitte später erneut versuchen')
+    attempts[key]=a+[now]
+@app.post('/api/register')
+def register(r:Request,d:dict):
+    throttle(r); f=str(d.get('first','')).strip(); l=str(d.get('last','')).strip(); p=str(d.get('password',''))
+    if not f or not l or len(f)>80 or len(l)>80 or not p: raise HTTPException(400,'Name und Passwort erforderlich')
+    if not verify(query("SELECT value FROM settings WHERE key='code'")[0]['value'],str(d.get('code',''))): raise HTTPException(403,'Falscher Vereinscode')
+    rows=query('INSERT INTO users(first,last,login,password) VALUES (:f,:l,:n,:p) ON CONFLICT DO NOTHING RETURNING id',f=f,l=l,n=login(f,l),p=ph.hash(p))
+    if not rows: raise HTTPException(409,'Name bereits registriert')
+    return {'ok':True}
+@app.post('/api/login')
+def sign_in(r:Request,d:dict):
+    throttle(r); rows=query('SELECT * FROM users WHERE login=:n',n=login(str(d.get('first','')),str(d.get('last',''))))
+    if not rows or not verify(rows[0]['password'],str(d.get('password',''))): raise HTTPException(401,'Anmeldung fehlgeschlagen')
+    from fastapi.responses import JSONResponse
+    res=JSONResponse({'ok':True}); res.set_cookie('session',signer.dumps(rows[0]['id']),httponly=True,secure=os.getenv('COOKIE_SECURE','true')=='true',samesite='strict',max_age=604800); return res
+@app.post('/api/logout')
+def logout():
+    from fastapi.responses import JSONResponse
+    r=JSONResponse({'ok':True}); r.delete_cookie('session'); return r
+@app.get('/api/me')
+def me(r:Request): return user(r)
+@app.get('/api/tournaments')
+def tournaments(r:Request):
+    u=user(r); return query('SELECT * FROM tournaments'+('' if u['admin'] else ' WHERE hidden=false AND minutes<120')+' ORDER BY start_date ASC NULLS LAST,name,id')
+@app.get('/api/registrations')
+def registrations(r:Request):
+    u=user(r)
+    sql = 'SELECT r.*,u.first,u.last FROM registrations r JOIN users u ON u.id=r.user_id'
+    if u['admin']:
+        return query(sql)
+    return query(sql+" WHERE r.status!='Entfernt' OR r.user_id=:uid", uid=u['id'])
+
+@app.post('/api/admin/tournaments/{tid}/mark-registered')
+def mark_registered(r:Request,tid:int):
+    user(r,True)
+    rows=query("UPDATE registrations SET status='Gemeldet' WHERE tournament_id=:tid AND status='Möchte spielen' RETURNING user_id,age,discipline",tid=tid)
+    return {'count':len(rows),'updated':rows}
+
+CONTACT_TRAINER = 'Du kannst diese Meldung nicht mehr selbst ändern. Bitte melde dich per WhatsApp beim Trainer.'
+
+@app.post('/api/registration')
+def registration(r:Request,d:dict):
+    u=user(r); tid=int(d['tournament_id']); age=d['age']; disc=d['discipline']; uid=int(d.get('user_id',u['id'])) if u['admin'] else u['id']
+    if age not in AGES or disc not in ['Einzel','Doppel','Mixed']: raise HTTPException(400,'Ungültige Konkurrenz')
+    t=query('SELECT * FROM tournaments WHERE id=:id',id=tid)
+    if not t or (not u['admin'] and (t[0]['hidden'] or t[0]['minutes'] is None or t[0]['minutes']>=120)): raise HTTPException(400,'Turnier nicht verfügbar')
+    args=dict(u=uid,t=tid,a=age,d=disc)
+    if d.get('remove') or (u['admin'] and d.get('status')):
+        status = 'Entfernt' if d.get('remove') else d['status']
+        if status not in ('Möchte spielen','Gemeldet','Entfernt'):
+            raise HTTPException(400,'Ungültiger Status')
+        sql = """UPDATE registrations AS reg SET status=:s
+                 WHERE user_id=:u AND tournament_id=:t AND age=:a AND discipline=:d"""
+        if not u['admin']:
+            sql += """ AND reg.status='Möchte spielen' AND EXISTS (
+                SELECT 1 FROM tournaments WHERE id=reg.tournament_id
+                AND (deadline IS NULL OR deadline > (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Berlin')::date))"""
+        if not query(sql+' RETURNING 1',**args,s=status):
+            raise HTTPException(409,CONTACT_TRAINER if not u['admin'] else 'Meldung nicht gefunden')
+    else:
+        if not any(c.get('age') == age and c.get('discipline') == disc for c in t[0]['competitions']):
+            raise HTTPException(400,'Diese Konkurrenz wird nicht angeboten')
+        partner = str(d.get('partner',''))[:150] if disc in ('Doppel','Mixed') else ''
+        saved=query("""INSERT INTO registrations VALUES (:u,:t,:a,:d,:p,'Möchte spielen')
+                       ON CONFLICT(user_id,tournament_id,age,discipline)
+                       DO UPDATE SET partner=excluded.partner,status=excluded.status
+                       WHERE registrations.status!='Gemeldet' RETURNING 1""",**args,p=partner)
+        if not saved:
+            raise HTTPException(409,CONTACT_TRAINER)
+    return {'ok':True}
+@app.get('/api/admin/users')
+def users(r:Request): user(r,True); return query('SELECT id,first,last,admin FROM users ORDER BY last,first')
+@app.post('/api/admin/user')
+def edit_user(r:Request,d:dict):
+    u=user(r,True); uid=int(d['id'])
+    if d.get('delete') and uid!=u['id']: query('DELETE FROM users WHERE id=:id AND admin=false',id=uid)
+    elif isinstance(d.get('password'), str) and d['password']: query('UPDATE users SET password=:p WHERE id=:id',p=ph.hash(d['password']),id=uid)
+    else: raise HTTPException(400,'Ungültige Aktion')
+    return {'ok':True}
+@app.post('/api/admin/code')
+def code(r:Request,d:dict):
+    user(r,True)
+    if len(d['code'])<8: raise HTTPException(400,'Mindestens 8 Zeichen')
+    query("UPDATE settings SET value=:v WHERE key='code'",v=ph.hash(d['code'])); return {'ok':True}
+@app.post('/api/admin/import')
+def start(r:Request,file:UploadFile):
+    user(r,True)
+    data = file.file.read(5*1024*1024+1)
+    if len(data)>5*1024*1024:
+        raise HTTPException(413,'CSV darf maximal 5 MB groß sein')
+    start_import(data)
+    return {'ok':True}
+
+@app.get('/api/admin/status')
+def status(r:Request):
+    user(r,True)
+    running = lock.locked()
+    values = query("SELECT key,value FROM settings WHERE key IN ('import_status','last_import','last_start')")
+    return {'running':running, **{x['key']:x['value'] for x in values}}
+@app.post('/api/admin/tournament')
+def edit(r:Request,d:dict):
+    user(r,True)
+    try:
+        start = datetime.strptime(d['dates'].strip()[:10], '%d.%m.%Y').date()
+        deadline = datetime.strptime(d['deadline'], '%Y-%m-%d').date() if d.get('deadline') else None
+        km = float(d['distance_km']) if d.get('distance_km') not in ('', None) else None
+    except (ValueError,TypeError):
+        raise HTTPException(400,'Bitte Startdatum (TT.MM.JJJJ), Meldeschluss und Entfernung prüfen')
+    query('INSERT INTO tournaments(source,name,place,dates,minutes,pdf,competitions,recommended,hidden,note,start_date,category,deadline,distance_km) VALUES (:s,:n,:p,:dt,:m,:pdf,CAST(:c AS jsonb),:r,:h,:note,:start,:category,:deadline,:km) ON CONFLICT(source) DO UPDATE SET name=excluded.name,place=excluded.place,dates=excluded.dates,minutes=excluded.minutes,pdf=excluded.pdf,competitions=excluded.competitions,recommended=excluded.recommended,hidden=excluded.hidden,note=excluded.note,start_date=excluded.start_date,category=excluded.category,deadline=excluded.deadline,distance_km=excluded.distance_km',start=start,category=str(d.get('category') or '').strip().upper(),deadline=deadline,km=km,s=d['source'],n=d['name'],p=d['place'],dt=d['dates'],m=d.get('minutes'),pdf=d.get('pdf'),c=json.dumps(d.get('competitions',[])),r=bool(d.get('recommended')),h=bool(d.get('hidden')),note=d.get('note','')); return {'ok':True}
+app.mount('/',StaticFiles(directory='static',html=True),name='static')

@@ -1,0 +1,17 @@
+.levels{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:none;padding:6px 4px 0;margin:10px 0 0}
+.levels legend{font-weight:600;font-size:.9rem}
+.tag{display:inline-flex;align-items:center;gap:6px;background:#edf1ee;color:#38463c;padding:5px 10px;border-radius:7px;font-size:.9rem;font-weight:650}
+.levels label{cursor:pointer;padding:8px 14px}
+.levels input{width:17px;height:17px;margin:0;accent-color:#23352b}
+.levels label:has(:checked){outline:2px solid currentColor}
+.level-E{color:#17643e;background:#d6f4df}
+.level-D{color:#15559b;background:#deeeff}
+.level-C{color:#71359e;background:#f1e4ff}
+.level-B{color:#904100;background:#ffe5c4}
+.level-A{color:#a32249;background:#ffdfeb}
+.early{color:#146035;background:#d9f6e2}
+.soon{color:#705400;background:#fff0a0}
+.urgent{color:#a2141b;background:#ffdfdf}
+.meta{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.wish{margin:12px 0}
+button:disabled{cursor:not-allowed;background:#65746b;opacity:.65}

@@ -1,0 +1,88 @@
+const levels=['E','D','C','B','A'], selectedLevels=new Set();
+function level(t){return levels.includes(t.category?.[0])?t.category[0]:''}
+function toggleLevel(box){
+    if(box.checked)selectedLevels.add(box.value);
+    else selectedLevels.delete(box.value);
+    render();
+}
+function categories(){
+    return `<fieldset class="levels"><legend>Kategorie · Mehrfachauswahl</legend>
+        ${levels.map(l=>`<label class="tag level-${l}"><input type="checkbox" value="${l}" onchange="toggleLevel(this)" ${selectedLevels.has(l)?'checked':''}>${l}</label>`).join('')}
+        <button type="button" class="secondary" onclick="selectedLevels.clear();render()">Alle Kategorien</button></fieldset>`;
+}
+function deadlineLabel(date,now=new Date()){
+    if(!date)return '<span class="tag">Meldeschluss unbekannt</span>';
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(now);
+    const days=(Date.parse(date)-Date.parse(today))/86400000;
+    const hint=days<0?'abgelaufen':days===0?'heute':days===1?'morgen':`noch ${days} Tage`;
+    const color=days<3?'urgent':days<=7?'soon':'early';
+    return `<span class="tag ${color}">Meldeschluss ${esc(date.split('-').reverse().join('.'))} · ${hint}</span>`;
+}
+function trip(t){
+    if(t.minutes==null)return 'Fahrzeit unbekannt';
+    return `${t.minutes} Min.${t.distance_km==null?'':' · '+t.distance_km.toLocaleString('de-DE')+' km'}`;
+}
+function disciplines(t,age){
+    return discs.filter(d=>t.competitions.some(c=>c.age===age&&c.discipline===d));
+}
+function updateDisciplines(form,id){
+    const choices=disciplines(ts.find(t=>t.id===id),form.elements.age.value);
+    const select=form.elements.discipline;
+    select.innerHTML='<option value="">Disziplin wählen</option>'+opts(choices);
+    select.disabled=!choices.length;
+    updatePartner(form);
+}
+function updatePartner(form){
+    const {discipline,partner}=form.elements;
+    const paired=['Doppel','Mixed'].includes(discipline.value);
+    partner.hidden=partner.disabled=!paired;
+    if(!paired)partner.value='';
+    form.querySelector('button').disabled=!discipline.value;
+}
+function registrationForm(t){
+    const available=ages.filter(a=>disciplines(t,a).length);
+    if(!available.length)return '<p>Keine Konkurrenzen für einen Teilnahmewunsch verfügbar.</p>';
+    return `<form class="wish" onsubmit="event.preventDefault();register(this,${t.id})">
+        <select required aria-label="Altersklasse" name="age" onchange="updateDisciplines(this.form,${t.id})"><option value="">Altersklasse wählen</option>${opts(available)}</select>
+        <select required aria-label="Disziplin" name="discipline" disabled onchange="updatePartner(this.form)"><option value="">Disziplin wählen</option></select>
+        <input hidden disabled name="partner" placeholder="Partner (optional)"><button disabled>Teilnahmewunsch</button></form>`;
+}
+function matches(t){
+    return (!selectedLevels.size||selectedLevels.has(level(t))) &&
+        (!mine||rs.some(r=>r.status!=='Entfernt'&&r.user_id===me.id&&r.tournament_id===t.id)) &&
+        `${t.name} ${t.place}`.toLowerCase().includes(filter.toLowerCase()) &&
+        (t.minutes===null?me.admin:t.minutes<limit) &&
+        ((!ageFilter&&!discFilter)||t.competitions.some(c=>(!ageFilter||c.age===ageFilter)&&(!discFilter||c.discipline===discFilter)));
+}
+function registrationList(regs,tid){
+    const pending=regs.filter(r=>r.status==='Möchte spielen').length;
+    const action=me.admin?`<button onclick="markRegistered(this,${tid})" ${pending?'':'disabled'}>Alle offenen Meldungen als gemeldet markieren (${pending})</button><span role="status"></span>`:'';
+    const active=regs.filter(r=>r.status!=='Entfernt').length;
+    return `<details open><summary>${active} aktive Meldungen</summary>${action}${regs.map(r=>{
+        const i=rs.indexOf(r);
+        const status=me.admin
+            ?`<select aria-label="Meldestatus" onchange="changeReg(${i},false,this.value)">${opts(statuses,r.status)}</select>`
+            :`<strong>${esc(r.status)}</strong>`;
+        const remove=r.status!=='Entfernt' && (me.admin||r.user_id===me.id)
+            ?`<button onclick="changeReg(${i},true)">Entfernen</button>`:'';
+        return `<p>${esc(r.first)} ${esc(r.last)} · ${esc(r.age)} ${esc(r.discipline)} ${esc(r.partner)} · ${status} ${remove}</p>`;
+    }).join('')}</details>`;
+}
+function markRegistered(button,tid){
+    act(async()=>{
+        button.disabled=true;
+        try{
+            const result=await api(`admin/tournaments/${tid}/mark-registered`,{});
+            const regs=rs.filter(r=>r.tournament_id===tid);
+            for(const r of regs){
+                if(result.updated.some(u=>u.user_id===r.user_id&&u.age===r.age&&u.discipline===r.discipline)){
+                    r.status='Gemeldet';
+                }
+            }
+            const list=document.getElementById('meldungen-'+tid);
+            if(!list)return;
+            list.innerHTML=registrationList(regs,tid);
+            list.querySelector('[role=status]').textContent=`Als gemeldet markiert: ${result.count}`;
+        }finally{button.disabled=false}
+    });
+}

@@ -1,0 +1,16 @@
+# TB Eltville – Turnierportal (MVP)
+
+## Installation
+Docker Engine mit Compose installieren (Windows: Docker Desktop). `.env.example` als `.env` kopieren. Alle Passwörter und geheimen Schlüssel durch unterschiedliche starke Zufallswerte ersetzen. ORS_API_KEY von openrouteservice.org und OPENAI_API_KEY von platform.openai.com eintragen. Lokal SITE=http://localhost und COOKIE_SECURE=false belassen. Auf VPS Domain per DNS auf Server zeigen lassen, SITE auf Domain (ohne http://) und COOKIE_SECURE=true setzen. Ports 80/443 freigeben, Datenbank nicht öffentlich freigeben. `docker compose up -d --build` ausführen. Browser öffnen, mit ADMIN_FIRST, ADMIN_LAST, ADMIN_PASSWORD anmelden. Vereinscode nur intern verteilen. Admin-Konto und Code werden beim ersten Start angelegt; spätere Änderungen in der Oberfläche vornehmen.
+
+## Betrieb
+Beim ersten Start wird die mitgelieferte Turniere.csv eingelesen. Weitere Dateien unter Administration → CSV importieren hochladen (max. 5 MB, Semikolon, UTF-8 oder Windows-1252, Spalten wie in der Beispieldatei). Der letzte erfolgreiche Import wird in Berliner Zeit angezeigt. Das späteste Startdatum bezieht sich auf diese Datei. Der tägliche Webabruf entfällt.
+
+Die Kombination aus Name, Ort und Startdatum identifiziert ein Turnier. Änderungen an diesen Feldern erzeugen einen neuen Eintrag. Bestehende Einträge aus dem Webimport und in der CSV fehlende Turniere bleiben erhalten. Nur direkte HTTPS-PDFs von www.dbv-mitte.de und turniere.badminton.de werden automatisch analysiert. Weitere Ausschreibungen werden verlinkt.
+
+Straßenfahrzeit ohne Live-Verkehr, auf volle Minuten aufgerundet; unbekannte Zeiten nur für Admin sichtbar. PDF-Analyse per OpenAI, nur unter 120 Minuten und bei geändertem PDF-Hash. Keine Schätzung fehlender Angaben. Admin kann Turniere manuell anlegen und Konkurrenzen als JSON bearbeiten. Beispiel: [{"age":"U15","discipline":"Einzel","gender":"Jungen","day":"Samstag","start":"09:00","field_size":32,"field_unit":"Spieler"}].
+
+## Einschränkungen / vor produktivem Einsatz
+Keine Live-API- oder Docker-End-to-End-Tests durchgeführt. PDF ohne Textschicht muss manuell ausgewertet werden. Keine Pagination, automatische Absageerkennung oder automatische Entfernung vergangener Turniere implementiert. Import kann manuell korrigierte importierte Daten überschreiben. Frontend nutzt natives JavaScript statt Vue; Caddy statt Nginx für einfaches HTTPS. Kein automatischer Backup-Job; regelmäßig `docker compose exec -T db pg_dump -U postgres portal > backup.sql` ausführen und verschlüsselt extern sichern. Kein offizieller DBV-Meldeexport oder externe Anmeldung. Teilnehmernamen nur für angemeldete Konten sichtbar. Datenschutzinformation, Löschkonzept, Prüfung der Nutzungsbedingungen des DBV und Auftragsverarbeitung vor Einsatz klären. Keine personenbezogenen Daten an die PDF-Analyse senden; Ausschreibungen können Veranstalterkontaktdaten enthalten. Passwortreset durch Admin, keine E-Mail. Bestehende Sessions werden bei Passwortwechsel nicht widerrufen. Kein produktionsreifes Sicherheitsaudit. Rate-Limit im Prozess, nicht dauerhaft. Bei identischen Namen ist nur ein Konto möglich.
+
+Logs: `docker compose logs -f app`. Stoppen: `docker compose down` (ohne -v, damit Daten erhalten bleiben).

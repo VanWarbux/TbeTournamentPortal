@@ -1,0 +1,42 @@
+const root=document.querySelector('#app');let me,ts=[],rs=[],mine=false,filter='',ageFilter='',discFilter='',limit=120;
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ages=['U9','U11','U13','U15','U17','U19','U22','O19','O35'], discs=['Einzel','Doppel','Mixed'], statuses=['Möchte spielen','Gemeldet','Entfernt'];
+const opts=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+async function api(path,data){let r=await fetch('/api/'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Portal':'1'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Anfrage fehlgeschlagen');return j}
+async function act(fn){try{await fn()}catch(e){alert(e.message)}}
+function auth(reg=false){root.innerHTML=`<section><h2>${reg?'Registrierung':'Anmelden'}</h2><form id="auth"><input name="first" placeholder="Vorname" required><input name="last" placeholder="Nachname" required><input name="password" type="password" placeholder="Passwort" required>${reg?'<input name="repeat" type="password" placeholder="Passwort wiederholen" required><input name="code" type="password" placeholder="Vereinscode" required>':''}<button>${reg?'Registrieren':'Anmelden'}</button></form><button class="secondary" onclick="auth(${!reg})">${reg?'Zur Anmeldung':'Konto erstellen'}</button></section>`;document.querySelector('#auth').onsubmit=e=>{e.preventDefault();act(async()=>{let d=Object.fromEntries(new FormData(e.target));if(reg){if(d.password!==d.repeat)throw Error('Passwörter stimmen nicht überein');await api('register',d)}await api('login',d);await boot()})}}
+async function boot(){try{me=await api('me')}catch{auth();return}await refresh()}
+async function refresh(){[ts,rs]=await Promise.all([api('tournaments'),api('registrations')]);render()}
+function link(url,label){try{let u=new URL(url);if(!['http:','https:'].includes(u.protocol))return '';return `<a target="_blank" rel="noopener" href="${esc(u.href)}">${label}</a>`}catch{return ''}}
+function render(){root.innerHTML=`<section>Hallo ${esc(me.first)} ${esc(me.last)} <button onclick="mine=false;render()">Alle Turniere</button><button onclick="mine=true;render()">Meine Turniere</button><button class="secondary" onclick="act(async()=>{await api('logout',{});auth()})">Abmelden</button>${me.admin?'<button onclick="admin()">Administration</button>':''}</section><section><input placeholder="Name oder Ort" value="${esc(filter)}" onchange="filter=this.value;render()"><select onchange="ageFilter=this.value;render()"><option value="">Alle Altersklassen</option>${opts(ages,ageFilter)}</select><select onchange="discFilter=this.value;render()"><option value="">Alle Disziplinen</option>${opts(discs,discFilter)}</select><label>Fahrzeit unter <input type="number" min="1" max="120" value="${limit}" onchange="limit=Math.min(120,Number(this.value));render()" style="width:65px"> Min.</label>${categories()}</section><div id="list"></div>`;
+let visible=ts.filter(matches);
+document.querySelector('#list').innerHTML=visible.map(t=>{let regs=rs.filter(r=>r.tournament_id===t.id);return `<article><h3>${level(t)?`<span class="tag level-${level(t)}">${esc(t.category)}</span>`:""} ${esc(t.name)} ${t.recommended?'★':''}</h3><div class="meta"><small>${esc(t.dates)} · ${esc(t.place)} · ${trip(t)} ${t.hidden?'· Ausgeblendet':''}</small>${deadlineLabel(t.deadline)}</div><p>${link(t.tournament_link||t.source,'DBV')} ${link(t.pdf,'Ausschreibung')} ${esc(t.note)}</p><div class="scroll"><table><tr><th>AK</th><th>Disziplin</th><th>Tag / Start</th><th>Feld</th></tr>${t.competitions.filter(c=>(!ageFilter||c.age===ageFilter)&&(!discFilter||c.discipline===discFilter)).map(c=>`<tr title="${esc(c.evidence)}"><td>${esc(c.age)}</td><td>${esc(c.discipline)} ${esc(c.gender)}</td><td>${esc(c.day)} ${esc(c.start??'Nicht angegeben')}</td><td>${esc(c.field_size??'Nicht angegeben')} ${esc(c.field_unit)}</td></tr>`).join('')}</table></div>${registrationForm(t)}<div id="meldungen-${t.id}">${registrationList(regs,t.id)}</div>${me.admin?`<button onclick="edit(${t.id})">Bearbeiten</button>`:''}</article>`}).join('')||'<section>Keine passenden Turniere. Der Import kann noch ausstehen.</section>'}
+function register(form,id){act(async()=>{await api('registration',{...Object.fromEntries(new FormData(form)),tournament_id:id});await refresh()})}
+function changeReg(i,remove,status){act(async()=>{await api('registration',{...rs[i],remove,status});await refresh()})}
+async function uploadCsv(form){
+    const response=await fetch('/api/admin/import',{method:'POST',headers:{'X-Portal':'1'},body:new FormData(form)});
+    if(!response.ok)throw Error((await response.json()).detail||'Upload fehlgeschlagen');
+    await admin();
+}
+async function showImport(){
+    const panel=document.querySelector('#importStatus');
+    if(!panel)return;
+    const status=await api('admin/status');
+    if(!panel.isConnected)return;
+    const last=status.last_import?new Date(status.last_import).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'Noch kein erfolgreicher Import';
+    panel.innerHTML=`<p>Letzter erfolgreicher Import: <strong>${esc(last)}</strong></p>
+        <p>Spätestes Startdatum im letzten Import: ${esc(status.last_start||'–')}</p>
+        <p>${status.running?'Import läuft …':esc(status.import_status)}</p>`;
+    document.querySelector('#csvUpload button').disabled=status.running;
+    if(status.running)setTimeout(()=>act(showImport),2000);
+}
+async function admin(){await act(async()=>{let users=await api('admin/users');root.innerHTML=`<section><button onclick="act(refresh)">Zurück</button><h2>Administration</h2>
+<h3>Turnierimport</h3><div id="importStatus" aria-live="polite"></div>
+<form id="csvUpload" onsubmit="event.preventDefault();act(()=>uploadCsv(this))">
+<label>Turniere.csv <input type="file" name="file" accept=".csv,text/csv" required></label>
+<button>CSV importieren</button></form>
+<button onclick="edit()">Turnier manuell anlegen</button><form onsubmit="event.preventDefault();act(async()=>{await api('admin/code',{code:this.code.value});alert('Code geändert');this.reset()})"><input name="code" type="password" placeholder="Neuer Vereinscode" minlength="8" required><button>Code ändern</button></form></section><section><h3>Benutzer</h3>${users.map(u=>`<p>${esc(u.first)} ${esc(u.last)} ${u.admin?'(Admin)':''} <button onclick="resetUser(${u.id})">Passwort setzen</button>${!u.admin?`<button onclick="deleteUser(${u.id})">Löschen</button>`:''}</p>`).join('')}</section>`;await showImport()})}
+function resetUser(id){let password=prompt('Neues Passwort');if(password)act(async()=>{await api('admin/user',{id,password});alert('Passwort gesetzt')})}
+function deleteUser(id){if(confirm('Konto und Teilnahmen löschen?'))act(async()=>{await api('admin/user',{id,delete:true});await admin()})}
+function edit(id){let t=ts.find(x=>x.id===id)||{source:'manual:'+crypto.randomUUID(),competitions:[]};root.innerHTML=`<section><button onclick="render()">Zurück</button><h2>Turnier bearbeiten</h2><form id="edit">${['source','name','place','dates','minutes','distance_km','category','pdf','note'].map(k=>`<label>${({dates:'Datum (TT.MM.JJJJ)',category:'Kategorie (z. B. C1)',distance_km:'Entfernung in km',minutes:'Fahrzeit in Minuten'})[k]||k}<br><input name="${k}" value="${esc(t[k])}" ${k==='source'?'readonly':''}></label><br>`).join('')}<label>Meldeschluss<br><input type="date" name="deadline" value="${esc(t.deadline)}"></label><br><label><input type="checkbox" name="recommended" ${t.recommended?'checked':''}>Empfohlen</label><label><input type="checkbox" name="hidden" ${t.hidden?'checked':''}>Ausgeblendet</label><p>Konkurrenzen (JSON)</p><textarea name="competitions">${esc(JSON.stringify(t.competitions,null,2))}</textarea><button>Speichern</button></form></section>`;document.querySelector('#edit').onsubmit=e=>{e.preventDefault();act(async()=>{let d=Object.fromEntries(new FormData(e.target));d.minutes=d.minutes===''?null:Number(d.minutes);d.competitions=JSON.parse(d.competitions);d.recommended=!!d.recommended;d.hidden=!!d.hidden;await api('admin/tournament',d);await refresh()})}}
+boot().catch(e=>root.textContent=e.message);
