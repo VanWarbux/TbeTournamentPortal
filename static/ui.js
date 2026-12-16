@@ -248,3 +248,20 @@ function openRequests(){
 function pendingCount(){
     return rs.filter(r=>r.status==='Möchte spielen').length;
 }
+
+async function sendAdminMail(button,mode){
+    const panel=button.closest('section');
+    const buttons=panel.querySelectorAll('button');
+    const notice=panel.querySelector('[role=status]');
+    if(mode==='reminder'&&!confirm('Offene Meldungen mit Meldeschluss morgen jetzt an '+panel.querySelector('strong').textContent+' senden?'))return;
+    buttons.forEach(b=>b.disabled=true);
+    notice.textContent='Versand wird geprüft …';
+    try{
+        const result=await api('admin/mail/'+mode,{});
+        notice.textContent=result.message;
+    }catch(error){
+        notice.textContent=error.message;
+    }finally{
+        buttons.forEach(b=>b.disabled=false);
+    }
+}

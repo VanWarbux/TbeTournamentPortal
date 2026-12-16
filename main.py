@@ -197,12 +197,29 @@ def code(r:Request,d:dict):
     user(r,True)
     if len(d['code'])<8: raise HTTPException(400,'Mindestens 8 Zeichen')
     query("UPDATE settings SET value=:v WHERE key='code'",v=ph.hash(d['code'])); return {'ok':True}
+MAIL_FILE = Path('/run/secrets/tbe_gmail.json')
+
+@app.post('/api/admin/mail/{mode}')
+def admin_mail(r:Request, mode:str):
+    user(r,True)
+    if mode not in ('test','reminder'):
+        raise HTTPException(400,'Ungültige Versandart')
+    from deadline_mail import send_manual
+    recipient = os.getenv('TBE_MAIL_TO')
+    if not recipient or not MAIL_FILE.is_file():
+        raise HTTPException(503,'Der E-Mail-Versand ist auf diesem Server nicht eingerichtet.')
+    try:
+        credentials = json.loads(MAIL_FILE.read_text(encoding='utf-8'))
+        return {'message':send_manual(mode, recipient, credentials)}
+    except (OSError, ValueError, KeyError):
+        raise HTTPException(502,'Versand fehlgeschlagen. Bitte Gmail-Zugang und Verbindung prüfen.') from None
+
 @app.get('/api/admin/status')
 def status(r:Request):
     user(r,True)
     running = lock.locked()
     values = query("SELECT key,value FROM settings WHERE key IN ('import_status','last_import','last_start')")
-    return {'running':running, **{x['key']:x['value'] for x in values}}
+    return {'mail_to':os.getenv('TBE_MAIL_TO') if MAIL_FILE.is_file() else None,'running':running, **{x['key']:x['value'] for x in values}}
 @app.post('/api/admin/tournament')
 def edit(r:Request,d:dict):
     user(r,True)

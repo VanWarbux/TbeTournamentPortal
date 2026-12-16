@@ -18,6 +18,13 @@ async function showImport(){
     if(!panel)return;
     const status=await api('admin/status');
     if(!panel.isConnected)return;
+    const mail=document.getElementById('mailControls');
+    if(mail && !mail.childElementCount){
+        mail.innerHTML=status.mail_to?`<p>Empfänger <strong>${esc(status.mail_to)}</strong></p>
+            <button onclick="sendAdminMail(this,'test')">Testmail senden</button>
+            <button class="secondary" onclick="sendAdminMail(this,'reminder')">Fällige Sammelmail senden</button>
+            <p role="status"></p><small>Die Testmail enthält keine Teilnehmerdaten. Die Sammelmail enthält nur offene Wünsche mit Meldeschluss morgen und wird höchstens einmal pro Frist gesendet.</small>`:'E-Mail-Versand nicht eingerichtet.';
+    }
     const last=status.last_import?new Date(status.last_import).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'Noch kein erfolgreicher Import';
     panel.innerHTML=`<p>Letzter erfolgreicher Import: <strong>${esc(last)}</strong></p>
         <p>Spätestes Startdatum im letzten Import: ${esc(status.last_start||'–')}</p>
@@ -26,7 +33,7 @@ async function showImport(){
     if(status.running)setTimeout(()=>act(showImport),2000);
 }
 async function admin(){await act(async()=>{let users;[users,ts,rs]=await Promise.all([api('admin/users'),api('tournaments'),api('registrations')]);root.innerHTML=`<section><button onclick="act(refresh)">Zurück</button><h2>Administration</h2><div id="pendingRequests">${openRequests()}</div></section><section>
-<h3>Turnierimport</h3><div id="importStatus" aria-live="polite"></div>
+<h3>E-Mail-Versand</h3><div id="mailControls"></div></section><section><h3>Turnierimport</h3><div id="importStatus" aria-live="polite"></div>
 <p>Automatische Aktualisierung bei einer geänderten Turniere.csv auf GitHub (main).</p>
 <button onclick="edit()">Turnier manuell anlegen</button><form onsubmit="event.preventDefault();act(async()=>{await api('admin/code',{code:this.code.value});alert('Code geändert');this.reset()})"><input name="code" type="password" placeholder="Neuer Vereinscode" minlength="8" required><button>Code ändern</button></form></section><section><h3>Benutzer</h3>${users.map(u=>`<p>${esc(u.first)} ${esc(u.last)} ${u.admin?'(Admin)':''} <button onclick="resetUser(${u.id})">Passwort setzen</button>${!u.admin?`<button onclick="deleteUser(${u.id})">Löschen</button>`:''}</p>`).join('')}</section>`;await showImport()})}
 function resetUser(id){let password=prompt('Neues Passwort');if(password)act(async()=>{await api('admin/user',{id,password});alert('Passwort gesetzt')})}

@@ -80,6 +80,33 @@ def deliver_gmail(rows, deadline, recipient):
     send(message(rows, deadline, credentials['sender'], recipient), credentials)
 
 
+def send_manual(mode, recipient, credentials):
+    if mode == 'test':
+        mail = EmailMessage()
+        mail['From'] = credentials['sender']
+        mail['To'] = recipient
+        mail['Subject'] = 'Turnierportal | Testmail'
+        mail['Date'] = formatdate(localtime=True)
+        mail.set_content('Das ist eine Testmail des TB Eltville Turnierportals. '
+                         'Der automatische Versand der Meldelisten bleibt unverändert.')
+        send(mail, credentials)
+        return 'Gmail hat die Testmail angenommen. Bitte prüfe auch den Spam-Ordner.'
+
+    if mode != 'reminder':
+        raise ValueError('Unbekannter Mailtyp')
+    today = datetime.now(BERLIN).date()
+    deadline = (today + timedelta(days=1)).strftime('%d.%m.%Y')
+    def deliver(rows, day, address):
+        send(message(rows, day, credentials['sender'], address), credentials)
+    with engine.begin() as conn:
+        result = run(conn, today, recipient, deliver)
+    if result == 'already sent':
+        return f'Die Sammelmail für den Meldeschluss am {deadline} wurde bereits versendet.'
+    if result.endswith('sent=False'):
+        return f'Keine offenen Wünsche mit Meldeschluss am {deadline}. Keine E-Mail versendet.'
+    return f'Gmail hat die Sammelmail für den Meldeschluss am {deadline} angenommen.'
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
