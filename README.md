@@ -6,6 +6,8 @@ Docker Engine mit Compose installieren (Windows: Docker Desktop). `.env.example`
 ## Betrieb
 Die Datei Turniere.csv im Projektstamm wird bei jedem Start anhand ihrer SHA-256-Prüfsumme mit dem letzten erfolgreichen Import verglichen. Eine geänderte Datei auf main wird nach dem Deployment automatisch verarbeitet. Dieselbe Datei löst keinen erneuten Import aus. Die Administration zeigt Fortschritt, Ergebnis und Warnungen. CSV im Format der Beispieldatei mit Semikolon und UTF-8 oder Windows-1252 speichern.
 
+Bei der Turnierart Meisterschaft wird nur der Veranstalter HES berücksichtigt. Die Regel gilt auch für manuelle Einträge.
+
 Die Kombination aus Name, Ort und Startdatum identifiziert ein Turnier. Bestehende Meldungen bleiben erhalten. Fehlende Turniere werden nicht automatisch gelöscht. Ein nachgetragener Ort wird bei eindeutigem Namen und Startdatum dem bisherigen Eintrag mit offenem Ort zugeordnet. Bei weiteren Änderungen dieser Identitätsfelder die Zuordnung prüfen.
 
 Ausschreibungen der bekannten Verbandsseiten werden bei geänderter CSV lokal geprüft. Für PDF-Vermerke ohne Link durchsucht das Portal den DBV-Kalender. Startzeiten.csv enthält die geprüften Zuordnungen für die Prüfsummen in reviewed_pdfs.json. Neue Dokumente benötigen eindeutige Textzeilen mit Altersklasse, Disziplin und Uhrzeit, bei mehrtägigen Turnieren zusätzlich den Spieltag. Scans und unklare Angaben werden nicht geschätzt. Es werden keine PDF-Texte an KI-Anbieter übertragen.

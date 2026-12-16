@@ -8,7 +8,7 @@ from argon2 import PasswordHasher
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from contextlib import asynccontextmanager
 from schedules import backfill_schedules
-from importer import run_import, parse, AGES
+from importer import allowed_event, run_import, parse, AGES
 from pathlib import Path
 import hashlib
 import csv
@@ -33,7 +33,7 @@ def initialize():
              THEN 'Möchte spielen' ELSE 'Gemeldet' END
              WHERE status IN ('Interessiert','Bestätigt','Zugelassen','Warteliste','Abgeschlossen')""")
     query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tournament_link TEXT, ADD COLUMN IF NOT EXISTS start_date DATE')
-    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS state TEXT, ADD COLUMN IF NOT EXISTS event_type TEXT')
+    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS state TEXT, ADD COLUMN IF NOT EXISTS event_type TEXT, ADD COLUMN IF NOT EXISTS organizer TEXT')
     query('INSERT INTO settings VALUES (:k,:v) ON CONFLICT DO NOTHING',k='code',v=ph.hash(os.environ['REGISTRATION_CODE']))
     first=os.environ['ADMIN_FIRST']; last=os.environ['ADMIN_LAST']; query('INSERT INTO users(first,last,login,password,admin) VALUES (:f,:l,:n,:p,true) ON CONFLICT DO NOTHING',f=first,l=last,n=login(first,last),p=ph.hash(os.environ['ADMIN_PASSWORD']))
 def login(f,l): return ' '.join((f+' '+l).casefold().split())
@@ -52,6 +52,7 @@ def job(data):
         with engine.begin() as conn:
             for stmt, params in pending:
                 conn.execute(stmt, params)
+            conn.execute(text("INSERT INTO settings VALUES ('organizer_filter_v1','1') ON CONFLICT DO NOTHING"))
     except (ValueError, csv.Error) as e:
         query("INSERT INTO settings VALUES ('import_status',:v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",v='CSV-Fehler: '+str(e)[:500])
     except Exception:
@@ -76,13 +77,9 @@ async def lifespan(app):
     source = Path(__file__).with_name('Turniere.csv')
     if source.exists():
         data = source.read_bytes()
-        if not query("SELECT 1 FROM settings WHERE key='csv_digest' AND value=:v",
+        if not query("SELECT 1 FROM settings WHERE key='csv_digest' AND value=:v AND EXISTS (SELECT 1 FROM settings WHERE key='organizer_filter_v1')",
                      v=hashlib.sha256(data).hexdigest()):
             start_import(data)
-        elif query("SELECT 1 FROM tournaments WHERE source LIKE 'csv:%' AND event_type IS NULL LIMIT 1"):
-            with engine.begin() as conn:
-                conn.execute(text("UPDATE tournaments SET event_type=:kind WHERE source=:source AND event_type IS NULL"),
-                             [dict(kind=t['event_type'],source=t['source']) for t in parse(data)])
     yield
 app=FastAPI(lifespan=lifespan)
 @app.get('/healthz')
@@ -127,20 +124,23 @@ def logout():
     r=JSONResponse({'ok':True}); r.delete_cookie('session'); return r
 @app.get('/api/me')
 def me(r:Request): return user(r)
+ELIGIBLE = "lower(trim(coalesce(event_type,''))) <> 'meisterschaft' OR upper(trim(coalesce(organizer,''))) = 'HES'"
+
 @app.get('/api/tournaments')
 def tournaments(r:Request):
     u=user(r)
-    sql = 'SELECT * FROM tournaments t'
+    sql = f'SELECT * FROM tournaments t WHERE ({ELIGIBLE})'
     order = ' ORDER BY start_date ASC NULLS LAST,name,id'
     if u['admin']:
         return query(sql+order)
-    return query(sql+""" WHERE (hidden=false AND minutes<120) OR EXISTS (
+    return query(sql+""" AND ((hidden=false AND minutes<120) OR EXISTS (
         SELECT 1 FROM registrations r WHERE r.tournament_id=t.id AND r.user_id=:uid
-        AND r.status!='Entfernt')"""+order,uid=u['id'])
+        AND r.status!='Entfernt'))"""+order,uid=u['id'])
 @app.get('/api/registrations')
 def registrations(r:Request):
     u=user(r)
-    sql = 'SELECT r.*,u.first,u.last FROM registrations r JOIN users u ON u.id=r.user_id'
+    sql = f"""SELECT r.*,u.first,u.last FROM registrations r JOIN users u ON u.id=r.user_id
+              JOIN tournaments t ON t.id=r.tournament_id AND ({ELIGIBLE})"""
     if u['admin']:
         return query(sql)
     return query(sql+" WHERE r.status!='Entfernt' OR r.user_id=:uid", uid=u['id'])
@@ -148,7 +148,7 @@ def registrations(r:Request):
 @app.post('/api/admin/tournaments/{tid}/mark-registered')
 def mark_registered(r:Request,tid:int):
     user(r,True)
-    rows=query("UPDATE registrations SET status='Gemeldet' WHERE tournament_id=:tid AND status='Möchte spielen' RETURNING user_id,age,discipline",tid=tid)
+    rows=query(f"UPDATE registrations SET status='Gemeldet' WHERE tournament_id=:tid AND EXISTS (SELECT 1 FROM tournaments WHERE id=:tid AND ({ELIGIBLE})) AND status='Möchte spielen' RETURNING user_id,age,discipline",tid=tid)
     return {'count':len(rows),'updated':rows}
 
 CONTACT_TRAINER = 'Du kannst diese Meldung nicht mehr selbst ändern. Bitte melde dich per WhatsApp beim Trainer.'
@@ -157,7 +157,7 @@ CONTACT_TRAINER = 'Du kannst diese Meldung nicht mehr selbst ändern. Bitte meld
 def registration(r:Request,d:dict):
     u=user(r); tid=int(d['tournament_id']); age=d['age']; disc=d['discipline']; uid=int(d.get('user_id',u['id'])) if u['admin'] else u['id']
     if age not in AGES or disc not in ['Einzel','Doppel','Mixed']: raise HTTPException(400,'Ungültige Konkurrenz')
-    t=query('SELECT * FROM tournaments WHERE id=:id',id=tid)
+    t=query(f'SELECT * FROM tournaments WHERE id=:id AND ({ELIGIBLE})',id=tid)
     if not t or (not d.get('remove') and not u['admin'] and (t[0]['hidden'] or t[0]['minutes'] is None or t[0]['minutes']>=120)): raise HTTPException(400,'Turnier nicht verfügbar')
     args=dict(u=uid,t=tid,a=age,d=disc)
     if d.get('remove') or (u['admin'] and d.get('status')):
@@ -206,11 +206,14 @@ def status(r:Request):
 @app.post('/api/admin/tournament')
 def edit(r:Request,d:dict):
     user(r,True)
+    organizer = str(d.get('organizer') or '').strip().upper()
+    if not allowed_event(str(d.get('event_type') or ''), organizer):
+        raise HTTPException(400,'Bei Meisterschaften muss der Veranstalter HES sein.')
     try:
         start = datetime.strptime(d['dates'].strip()[:10], '%d.%m.%Y').date()
         deadline = datetime.strptime(d['deadline'], '%Y-%m-%d').date() if d.get('deadline') else None
         km = float(d['distance_km']) if d.get('distance_km') not in ('', None) else None
     except (ValueError,TypeError):
         raise HTTPException(400,'Bitte Startdatum (TT.MM.JJJJ), Meldeschluss und Entfernung prüfen')
-    query('INSERT INTO tournaments(source,name,place,dates,minutes,pdf,competitions,recommended,hidden,note,start_date,category,deadline,distance_km,event_type) VALUES (:s,:n,:p,:dt,:m,:pdf,CAST(:c AS jsonb),:r,:h,:note,:start,:category,:deadline,:km,:kind) ON CONFLICT(source) DO UPDATE SET name=excluded.name,place=excluded.place,dates=excluded.dates,minutes=excluded.minutes,pdf=excluded.pdf,competitions=excluded.competitions,recommended=excluded.recommended,hidden=excluded.hidden,note=excluded.note,start_date=excluded.start_date,category=excluded.category,deadline=excluded.deadline,distance_km=excluded.distance_km,event_type=excluded.event_type',kind=d.get('event_type',''),start=start,category=str(d.get('category') or '').strip().upper(),deadline=deadline,km=km,s=d['source'],n=d['name'],p=d['place'],dt=d['dates'],m=d.get('minutes'),pdf=d.get('pdf'),c=json.dumps(d.get('competitions',[])),r=bool(d.get('recommended')),h=bool(d.get('hidden')),note=d.get('note','')); return {'ok':True}
+    query('INSERT INTO tournaments(source,name,place,dates,minutes,pdf,competitions,recommended,hidden,note,start_date,category,deadline,distance_km,event_type,organizer) VALUES (:s,:n,:p,:dt,:m,:pdf,CAST(:c AS jsonb),:r,:h,:note,:start,:category,:deadline,:km,:kind,:org) ON CONFLICT(source) DO UPDATE SET name=excluded.name,place=excluded.place,dates=excluded.dates,minutes=excluded.minutes,pdf=excluded.pdf,competitions=excluded.competitions,recommended=excluded.recommended,hidden=excluded.hidden,note=excluded.note,start_date=excluded.start_date,category=excluded.category,deadline=excluded.deadline,distance_km=excluded.distance_km,event_type=excluded.event_type,organizer=excluded.organizer',org=organizer,kind=d.get('event_type',''),start=start,category=str(d.get('category') or '').strip().upper(),deadline=deadline,km=km,s=d['source'],n=d['name'],p=d['place'],dt=d['dates'],m=d.get('minutes'),pdf=d.get('pdf'),c=json.dumps(d.get('competitions',[])),r=bool(d.get('recommended')),h=bool(d.get('hidden')),note=d.get('note','')); return {'ok':True}
 app.mount('/',StaticFiles(directory='static',html=True),name='static')
