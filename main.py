@@ -33,7 +33,7 @@ def initialize():
              THEN 'Möchte spielen' ELSE 'Gemeldet' END
              WHERE status IN ('Interessiert','Bestätigt','Zugelassen','Warteliste','Abgeschlossen')""")
     query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tournament_link TEXT, ADD COLUMN IF NOT EXISTS start_date DATE')
-    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS state TEXT')
+    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS state TEXT, ADD COLUMN IF NOT EXISTS event_type TEXT')
     query('INSERT INTO settings VALUES (:k,:v) ON CONFLICT DO NOTHING',k='code',v=ph.hash(os.environ['REGISTRATION_CODE']))
     first=os.environ['ADMIN_FIRST']; last=os.environ['ADMIN_LAST']; query('INSERT INTO users(first,last,login,password,admin) VALUES (:f,:l,:n,:p,true) ON CONFLICT DO NOTHING',f=first,l=last,n=login(first,last),p=ph.hash(os.environ['ADMIN_PASSWORD']))
 def login(f,l): return ' '.join((f+' '+l).casefold().split())
@@ -79,6 +79,10 @@ async def lifespan(app):
         if not query("SELECT 1 FROM settings WHERE key='csv_digest' AND value=:v",
                      v=hashlib.sha256(data).hexdigest()):
             start_import(data)
+        elif query("SELECT 1 FROM tournaments WHERE source LIKE 'csv:%' AND event_type IS NULL LIMIT 1"):
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE tournaments SET event_type=:kind WHERE source=:source AND event_type IS NULL"),
+                             [dict(kind=t['event_type'],source=t['source']) for t in parse(data)])
     yield
 app=FastAPI(lifespan=lifespan)
 @app.get('/healthz')
@@ -208,5 +212,5 @@ def edit(r:Request,d:dict):
         km = float(d['distance_km']) if d.get('distance_km') not in ('', None) else None
     except (ValueError,TypeError):
         raise HTTPException(400,'Bitte Startdatum (TT.MM.JJJJ), Meldeschluss und Entfernung prüfen')
-    query('INSERT INTO tournaments(source,name,place,dates,minutes,pdf,competitions,recommended,hidden,note,start_date,category,deadline,distance_km) VALUES (:s,:n,:p,:dt,:m,:pdf,CAST(:c AS jsonb),:r,:h,:note,:start,:category,:deadline,:km) ON CONFLICT(source) DO UPDATE SET name=excluded.name,place=excluded.place,dates=excluded.dates,minutes=excluded.minutes,pdf=excluded.pdf,competitions=excluded.competitions,recommended=excluded.recommended,hidden=excluded.hidden,note=excluded.note,start_date=excluded.start_date,category=excluded.category,deadline=excluded.deadline,distance_km=excluded.distance_km',start=start,category=str(d.get('category') or '').strip().upper(),deadline=deadline,km=km,s=d['source'],n=d['name'],p=d['place'],dt=d['dates'],m=d.get('minutes'),pdf=d.get('pdf'),c=json.dumps(d.get('competitions',[])),r=bool(d.get('recommended')),h=bool(d.get('hidden')),note=d.get('note','')); return {'ok':True}
+    query('INSERT INTO tournaments(source,name,place,dates,minutes,pdf,competitions,recommended,hidden,note,start_date,category,deadline,distance_km,event_type) VALUES (:s,:n,:p,:dt,:m,:pdf,CAST(:c AS jsonb),:r,:h,:note,:start,:category,:deadline,:km,:kind) ON CONFLICT(source) DO UPDATE SET name=excluded.name,place=excluded.place,dates=excluded.dates,minutes=excluded.minutes,pdf=excluded.pdf,competitions=excluded.competitions,recommended=excluded.recommended,hidden=excluded.hidden,note=excluded.note,start_date=excluded.start_date,category=excluded.category,deadline=excluded.deadline,distance_km=excluded.distance_km,event_type=excluded.event_type',kind=d.get('event_type',''),start=start,category=str(d.get('category') or '').strip().upper(),deadline=deadline,km=km,s=d['source'],n=d['name'],p=d['place'],dt=d['dates'],m=d.get('minutes'),pdf=d.get('pdf'),c=json.dumps(d.get('competitions',[])),r=bool(d.get('recommended')),h=bool(d.get('hidden')),note=d.get('note','')); return {'ok':True}
 app.mount('/',StaticFiles(directory='static',html=True),name='static')

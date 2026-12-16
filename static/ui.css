@@ -33,3 +33,17 @@ button:disabled{cursor:not-allowed;background:#65746b;opacity:.65}
 .withdraw{background:white;color:#963434;border-color:#debaba;margin:0;font-size:.9rem}
 .withdraw:hover{background:#ffefef}
 @media(max-width:600px){.personal li div{flex-basis:100%}.references .tag{margin-left:0}.personal .withdraw{margin-left:auto}.journey strong{flex-basis:100%}}
+
+.upcoming ul,.pending-group ul{list-style:none;padding:0;margin:0}
+.upcoming ul{max-height:17rem;overflow:auto}
+.event-jump{display:flex;align-items:center;text-align:left;gap:8px 14px;flex-wrap:wrap;width:100%;max-width:100%;margin:0;padding:10px 0;background:transparent;color:#234d38;border:0;font-weight:600;overflow-wrap:anywhere}
+.event-jump:hover{background:#f1f7f3}
+.event-jump time{font-variant-numeric:tabular-nums}
+.event-jump>.tag{margin-left:auto}
+.upcoming li+li,.pending-group{border-top:1px solid #dce5dc}
+.pending-group{padding:8px 0}
+.pending-group li{display:flex;flex-wrap:wrap;gap:4px 16px;padding:6px 10px;overflow-wrap:anywhere}
+.pending-group li:nth-child(odd){background:#f3f6f4}
+article:focus,[id^="meldungen-"]:focus{outline:2px solid #326644;outline-offset:3px}
+[id^="event-"],[id^="meldungen-"]{scroll-margin:12px}
+@media(max-width:600px){.event-jump>.tag{margin-left:0}.event-jump time{flex-basis:100%}}

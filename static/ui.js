@@ -79,6 +79,14 @@ function markRegistered(button,tid){
                     r.status='Gemeldet';
                 }
             }
+            const overview=document.getElementById('pendingRequests');
+            if(overview){
+                rs=await api('registrations');
+                overview.innerHTML=openRequests();
+                return;
+            }
+            const count=document.getElementById('pendingCount');
+            if(count)count.textContent=pendingCount();
             const list=document.getElementById('meldungen-'+tid);
             if(!list)return;
             list.innerHTML=registrationList(regs,tid);
@@ -121,7 +129,7 @@ function personalView(){
                 <button class="withdraw" onclick="changeReg(${i},true)" aria-label="${esc(r.age)} ${esc(r.discipline)} entfernen">Entfernen</button></li>`;
         }).join('');
         const links=[link(t.tournament_link||t.source,'DBV (turnier.de)'),link(t.pdf,'Ausschreibung')].filter(Boolean);
-        return `<article class="personal"><h3>${esc(t.name)}</h3>
+        return `<article class="personal"><h3>${levelBadge(t)}${esc(t.name)}</h3>
             <div class="journey"><strong>${esc(t.dates)}</strong>
             <span>${esc(t.place||'Ort offen')}${t.state?' ('+esc(t.state)+')':''}</span>
             <span>${trip(t)}</span></div>
@@ -129,4 +137,50 @@ function personalView(){
             <ul>${entries}</ul></article>`;
     }).join('');
     return `<h2>Meine Turniere (${events.length})</h2>${cards||'<section>Du hast aktuell keine aktiven Meldungen. Unter „Alle Turniere“ kannst du einen Teilnahmewunsch eintragen.</section>'}`;
+}
+
+function levelBadge(t){
+    return level(t)?`<span class="tag level-${level(t)}">${esc(t.category)}</span> `:'';
+}
+function upcomingRankings(now=new Date()){
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(now);
+    const last=new Date(Date.parse(today)+21*86400000).toISOString().slice(0,10);
+    const events=ts.filter(t=>!t.hidden && (me.admin||(t.minutes!=null&&t.minutes<120))
+        && t.event_type==='Rangliste' && t.start_date>=today && t.start_date<=last && t.deadline>=today);
+    const items=events.map(t=>`<li><button class="event-jump" onclick="jumpToEvent(${t.id})">
+        <time datetime="${t.start_date}">${esc(t.start_date.split('-').reverse().join('.'))}</time>
+        <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place||'Ort offen')}</span>
+        ${deadlineLabel(t.deadline,now)}</button></li>`).join('');
+    return `<section class="upcoming"><h3>Ranglisten der nächsten 3 Wochen</h3>
+        ${items?`<ul>${items}</ul>`:'<small>Keine Ranglisten mit bekanntem, noch offenem Meldeschluss.</small>'}</section>`;
+}
+function jumpToEvent(id,registrations=false){
+    mine=false;
+    render(id);
+    const target=document.getElementById((registrations?'meldungen-':'event-')+id);
+    target?.scrollIntoView({block:'start'});
+    target?.focus({preventScroll:true});
+}
+function openRequests(){
+    const groups=new Map();
+    for(const r of rs){
+        if(r.status!=='Möchte spielen')continue;
+        if(!groups.has(r.tournament_id))groups.set(r.tournament_id,[]);
+        groups.get(r.tournament_id).push(r);
+    }
+    const events=ts.filter(t=>groups.has(t.id))
+        .sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999'));
+    const cards=events.map(t=>{
+        const wishes=groups.get(t.id);
+        const entries=wishes.map(r=>`<li><strong>${esc(r.first)} ${esc(r.last)}</strong>
+            <span>${esc(r.age)} · ${esc(r.discipline)}${r.partner?' mit '+esc(r.partner):''}</span></li>`).join('');
+        return `<div class="pending-group"><button class="event-jump" onclick="jumpToEvent(${t.id},true)">
+            <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place)} · ${esc(t.dates)}</span>
+            ${deadlineLabel(t.deadline)}</button><ul>${entries}</ul>
+            <button onclick="markRegistered(this,${t.id})">Als gemeldet markieren (${wishes.length})</button></div>`;
+    }).join('');
+    return `<h3>Offene Anmeldewünsche (${pendingCount()})</h3>${cards||'<small>Keine offenen Anmeldewünsche.</small>'}`;
+}
+function pendingCount(){
+    return rs.filter(r=>r.status==='Möchte spielen').length;
 }
