@@ -47,3 +47,4 @@ button:disabled{cursor:not-allowed;background:#65746b;opacity:.65}
 article:focus,[id^="meldungen-"]:focus{outline:2px solid #326644;outline-offset:3px}
 [id^="event-"],[id^="meldungen-"]{scroll-margin:12px}
 @media(max-width:600px){.event-jump>.tag{margin-left:0}.event-jump time{flex-basis:100%}}
+.disclaimer{margin:12px 4px;padding:4px 12px;border-left:3px solid #799a83;color:#405b4c;font-size:.92rem;line-height:1.5}
