@@ -28,3 +28,9 @@ Logs: `docker compose logs -f app`. Stoppen: `docker compose down` (ohne -v, dam
 5. Updates auf **main** lösen automatisch einen neuen Build und ein Deployment aus. Der Pfad /healthz prüft die Datenbankverbindung. Bei Problemen unter Events und Logs nachsehen. Keine Geheimnisse in Git, Screenshots oder Chat kopieren.
 
 Änderungen an Turniere.csv auf main veröffentlichen. Bei Änderungen des Admin-Passworts oder Vereinscodes nach dem ersten Start die Administration verwenden. Vor dem Vereinsbetrieb Datenschutz, Auftragsverarbeitung, Sicherungen und Wiederherstellung klären.
+
+## Fristerinnerung auf dem Debian-Server
+
+Der systemd-Timer tbe-reminder.timer startet täglich um 00:00 Uhr (Europe/Berlin) eine Sammelmail. Berücksichtigt werden ausschließlich offene Wünsche mit Meldeschluss am folgenden Kalendertag. Eine erfolgreiche Übergabe an Gmail wird pro Frist in settings vermerkt. Ohne Treffer erfolgt kein Versand. Empfänger und SMTP-Zugang sind außerhalb des Repositories auf dem Server konfiguriert.
+
+Ein Test mit `./compose exec -T app python deadline_mail.py --preview-date 2026-12-18` im Serververzeichnis /opt/turnierportal gibt nur die Anzahl für den Folgetag aus. Der Test sendet keine E-Mail. Status prüfen mit `journalctl -u tbe-reminder.service`.
