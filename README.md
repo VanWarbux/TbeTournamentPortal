@@ -19,7 +19,7 @@ Logs: `docker compose logs -f app`. Stoppen: `docker compose down` (ohne -v, dam
 
 ## Automatisch auf Render veröffentlichen
 
-1. Im [Render-Dashboard](https://dashboard.render.com/) mit GitHub anmelden. Unter **New → Blueprint** das Repository **VanWarbux/tbe-turnierportal** verbinden. Bei Bedarf GitHub nur für dieses Repository freigeben.
+1. Im [Render-Dashboard](https://dashboard.render.com/) mit GitHub anmelden. Unter **New → Blueprint** das Repository **VanWarbux/TbeTournamentPortal** verbinden. Bei Bedarf GitHub nur für dieses Repository freigeben.
 2. Als Branch **main** und als Pfad **render.yaml** wählen. Die Vorschau muss einen Docker-Webdienst und PostgreSQL 16 mit 1 GB Speicher in Frankfurt zeigen. [Preise](https://render.com/pricing) und Gesamtbetrag prüfen, bevor du den kostenpflichtigen Plan bestätigst.
 3. Nur bei Render die fünf Eingaben hinterlegen. ADMIN_FIRST und ADMIN_LAST sind Vor- und Nachname für die Anmeldung. ADMIN_PASSWORD ist ein neues, einzigartiges Passwort. REGISTRATION_CODE ist ein separater geheimer Vereinscode. ORS_API_KEY ist der Schlüssel für die Fahrzeiten. Ohne Fahrzeiten sehen normale Benutzer keine Turniere. Die Datenbankverbindung und das Sitzungsgeheimnis kommen automatisch von Render.
 4. Erst nach Freigabe den Blueprint anwenden. Bei **Live** die HTTPS-Adresse des Webdienstes öffnen, anmelden und unter Administration den Import prüfen. Der erste Import kann mehrere Minuten dauern. Die lokale Datenbank mit Benutzern und Meldungen bleibt auf dem PC. Für eine Übernahme vor Freigabe an den Verein eine separate Migration planen.
