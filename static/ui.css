@@ -62,3 +62,6 @@ article:focus,[id^="meldungen-"]:focus{outline:2px solid #326644;outline-offset:
 .event-details{margin-top:12px;border-top:1px solid #dce5dc}
 .event-details summary{cursor:pointer;padding:12px 0 4px;color:#234d38;font-weight:650}
 .event-details[open] summary{padding-bottom:12px}
+.copy-action{display:grid;justify-items:start;gap:4px}
+.copy-action button{margin:0;max-width:100%}
+#whatsapp:not(:empty){background:#edf6ef;padding:12px;border-radius:6px}

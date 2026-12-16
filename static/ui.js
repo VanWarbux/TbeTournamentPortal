@@ -171,17 +171,32 @@ function upcomingDeadlines(now=new Date()){
         <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place||'Ort offen')}</span>
         ${deadlineLabel(t.deadline,now)}</button></li>`).join('');
     return `<section class="upcoming"><div class="deadline-head"><h3>Meldeschluss in den nächsten 3 Tagen</h3>
-        ${me.admin?`<button onclick="copyTemplate()">WhatsApp-Vorlage kopieren · 30 Tage</button>`:''}</div>
+        ${me.admin?templateButton(now):''}</div>
+        ${me.admin?'<div id="whatsapp" role="status"></div>':''}
         ${items?`<ul>${items}</ul>`:'<small>Heute und in den nächsten drei Tagen endet keine bekannte Meldefrist.</small>'}
-        ${me.admin?'<div id="whatsapp" role="status"></div>':''}</section>`;
+        </section>`;
+}
+function templateEvents(now=new Date()){
+    const today=berlinToday(now),last=plusDays(today,30);
+    const open=openEvents(today,true).sort((a,b)=>a.start_date.localeCompare(b.start_date));
+    const events=open.filter(t=>t.start_date<=last);
+    if(events.length||!open.length)return {events,next:false};
+    return {events:open.filter(t=>t.start_date===open[0].start_date),next:true};
+}
+function templateButton(now){
+    const {events,next}=templateEvents(now);
+    if(!events.length)return '<small>Keine offenen Turniere für die WhatsApp-Vorlage.</small>';
+    const date=events[0].start_date.split('-').reverse().join('.');
+    const label=next?'Nächster Termin am '+date:'30 Tage';
+    return `<div class="copy-action">${next?'<small>Keine offenen Turniere für Mitglieder in den nächsten 30 Tagen.</small>':''}
+        <button type="button" onclick="copyTemplate()">WhatsApp-Vorlage kopieren · ${label}</button></div>`;
 }
 function whatsappText(now=new Date()){
-    const today=berlinToday(now),last=plusDays(today,30);
-    const events=openEvents(today,true).filter(t=>t.start_date<=last)
-        .sort((a,b)=>a.start_date.localeCompare(b.start_date));
+    const {events,next}=templateEvents(now);
     if(!events.length)return '';
+    const title=next?'🏸 *Nächster Turniertermin*':'🏸 *Offene Turniere der nächsten 30 Tage*';
     const lines=events.map(t=>`• ${t.dates} · ${t.name} · ${t.place||'Ort offen'}\n  Meldeschluss: ${t.deadline.split('-').reverse().join('.')}`);
-    return ['🏸 *Offene Turniere der nächsten 30 Tage*',...lines,
+    return [title,...lines,
         'Wer möchte mitspielen? Tragt euren Wunsch bitte rechtzeitig im Turnierportal ein: '+location.origin+'/'].join('\n\n');
 }
 async function copyTemplate(){
