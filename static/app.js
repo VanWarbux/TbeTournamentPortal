@@ -8,7 +8,22 @@ function auth(reg=false){root.innerHTML=`<section><h2>${reg?'Registrierung':'Anm
 async function boot(){try{me=await api('me')}catch{auth();return}await refresh()}
 async function refresh(){[ts,rs]=await Promise.all([api('tournaments'),api('registrations')]);render()}
 function link(url,label){try{let u=new URL(url);if(!['http:','https:'].includes(u.protocol))return '';return `<a target="_blank" rel="noopener" href="${esc(u.href)}">${label}</a>`}catch{return ''}}
-function render(focusId){root.innerHTML=`<section>Hallo ${esc(me.first)} ${esc(me.last)} <button onclick="mine=false;render()">Alle Turniere</button><button onclick="mine=true;render()">Meine Turniere</button><button class="secondary" onclick="act(async()=>{await api('logout',{});auth()})">Abmelden</button>${me.admin?`<button onclick="admin()">Administration · <span id="pendingCount">${pendingCount()}</span> offen</button>`:''}<nav class="references" aria-label="Badminton-Links">
+const berlinHour = new Intl.DateTimeFormat('de-DE', {
+    timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23'
+});
+function greeting(now = new Date()) {
+    const hour = Number(berlinHour.formatToParts(now).find(part => part.type === 'hour').value);
+    if (hour < 5 || hour >= 18) return 'Guten Abend';
+    return hour < 11 ? 'Guten Morgen' : 'Guten Tag';
+}
+function refreshGreeting() {
+    const label = document.getElementById('greeting');
+    if (label) label.textContent = greeting();
+}
+setInterval(refreshGreeting, 60000);
+document.addEventListener('visibilitychange', refreshGreeting);
+
+function render(focusId){root.innerHTML=`<section><span id="greeting">${greeting()}</span> <strong>${esc(me.first)} ${esc(me.last)}</strong> <button onclick="mine=false;render()">Alle Turniere</button><button onclick="mine=true;render()">Meine Turniere</button><button class="secondary" onclick="act(async()=>{await api('logout',{});auth()})">Abmelden</button>${me.admin?`<button onclick="admin()">Administration · <span id="pendingCount">${pendingCount()}</span> offen</button>`:''}<nav class="references" aria-label="Badminton-Links">
 <a href="https://www.turnier.de/find/player?${new URLSearchParams({q:[me.first.trim(),me.last.trim()].join(" ").trim()})}" target="_blank" rel="noopener noreferrer">Mein Profil auf turnier.de suchen</a>
 <a href="https://www.badminton.de/fileadmin/user_upload/drlrl_u19_punktetabelle_20231108_u09-bis-o19.pdf" target="_blank" rel="noopener noreferrer">DBV-Punktetabelle (PDF)</a>
 </nav></section><p class="disclaimer">Alle Angaben ohne Gewähr, im Zweifelsfall die Auschreibung anschauen. Fahrzeit und Entfernung ohne Verkehr. Fahrzeiten und Entfernung ab Eltville.</p>`;if(mine){root.insertAdjacentHTML('beforeend',personalView());return}root.insertAdjacentHTML('beforeend',`${upcomingDeadlines()}<section><input placeholder="Name oder Ort" value="${esc(filter)}" onchange="filter=this.value;render()"><select onchange="ageFilter=this.value;render()"><option value="">Alle Altersklassen</option>${opts(ages,ageFilter)}</select><select onchange="discFilter=this.value;render()"><option value="">Alle Disziplinen</option>${opts(discs,discFilter)}</select><label>Fahrzeit unter <input type="number" min="1" max="120" value="${limit}" onchange="limit=Math.min(120,Number(this.value));render()" style="width:65px"> Min.</label>${categories()}</section><div id="list"></div>`);
