@@ -9,7 +9,7 @@ from email.message import EmailMessage
 from email.utils import formatdate
 from zoneinfo import ZoneInfo
 from sqlalchemy import text
-from main import engine, ELIGIBLE
+from main import engine, ELIGIBLE, mail_recipient
 
 BERLIN = ZoneInfo('Europe/Berlin')
 
@@ -116,7 +116,8 @@ if __name__ == '__main__':
     today = args.preview_date or datetime.now(BERLIN).date()
     try:
         with engine.begin() as conn:
-            result = run(conn, today, args.send_to, deliver_gmail if args.send_to else None)
+            recipient = mail_recipient(conn, args.send_to) if args.send_to else None
+            result = run(conn, today, recipient, deliver_gmail if args.send_to else None)
         print(result)
     except Exception as exc:
         print(f'Mail job failed: {type(exc).__name__}', file=sys.stderr)

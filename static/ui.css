@@ -100,3 +100,6 @@ html.dark{color-scheme:dark;background:#101815}
 .dark :is(article,[id^="meldungen-"]):focus{outline-color:#96e6bc}
 
 .wish input[name="partner"]{box-sizing:border-box;width:min(46ch,calc(100% - 8px));max-width:100%}
+
+#levelHelp{flex-basis:100%;padding:8px 4px}
+#levelHelp ul{margin:6px 0;padding-left:22px}

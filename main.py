@@ -1,3 +1,4 @@
+import re
 import os, secrets, time, threading, json
 from datetime import datetime
 from fastapi import FastAPI, Request, HTTPException
@@ -250,13 +251,37 @@ def code(r:Request,d:dict):
 
 MAIL_FILE = Path('/run/secrets/tbe_gmail.json')
 
+def mail_recipient(conn, fallback):
+    saved = conn.execute(text("SELECT value FROM settings WHERE key='mail_to'")).scalar()
+    return saved or fallback
+
+def current_recipient():
+    with engine.connect() as conn:
+        return mail_recipient(conn, os.getenv('TBE_MAIL_TO'))
+
+@app.post('/api/admin/mail-recipient')
+def save_recipient(r:Request, d:dict):
+    user(r,True)
+    address = d.get('recipient')
+    address = address.strip() if isinstance(address, str) else ''
+    local, _, domain = address.partition('@')
+    label = r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+    if (len(address)>254 or len(local)>64 or
+            not re.fullmatch(r"[a-zA-Z0-9_+%-]+(?:\.[a-zA-Z0-9_+%-]+)*", local) or
+            not re.fullmatch(rf"{label}(?:\.{label})+", domain)):
+        raise HTTPException(400,'Bitte gib eine gültige E-Mail-Adresse ein.')
+    query("INSERT INTO settings (key,value) VALUES ('mail_to',:v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",v=address)
+    return {'mail_to':address}
+
 @app.post('/api/admin/mail/{mode}')
-def admin_mail(r:Request, mode:str):
+def admin_mail(r:Request, mode:str, d:dict):
     user(r,True)
     if mode not in ('test','reminder'):
         raise HTTPException(400,'Ungültige Versandart')
     from deadline_mail import send_manual
-    recipient = os.getenv('TBE_MAIL_TO')
+    recipient = current_recipient()
+    if d.get('recipient') != recipient:
+        raise HTTPException(409,'Empfänger wurde geändert. Bitte lade die Seite neu.')
     if not recipient or not MAIL_FILE.is_file():
         raise HTTPException(503,'Der E-Mail-Versand ist auf diesem Server nicht eingerichtet.')
     try:
@@ -270,7 +295,7 @@ def status(r:Request):
     user(r,True)
     running = lock.locked()
     values = query("SELECT key,value FROM settings WHERE key IN ('import_status','last_import','last_start')")
-    return {'mail_to':os.getenv('TBE_MAIL_TO') if MAIL_FILE.is_file() else None,'running':running, **{x['key']:x['value'] for x in values}}
+    return {'mail_to':current_recipient(),'mail_ready':MAIL_FILE.is_file(),'running':running, **{x['key']:x['value'] for x in values}}
 @app.post('/api/admin/tournament')
 def edit(r:Request,d:dict):
     user(r,True)

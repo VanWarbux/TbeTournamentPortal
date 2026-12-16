@@ -39,10 +39,15 @@ async function showImport(){
     if(!panel.isConnected)return;
     const mail=document.getElementById('mailControls');
     if(mail && !mail.childElementCount){
-        mail.innerHTML=status.mail_to?`<p>Empfänger <strong>${esc(status.mail_to)}</strong></p>
+        mail.innerHTML=`<form onsubmit="event.preventDefault();saveRecipient(this)">
+            <label>Empfänger für Test- und Sammelmails<br>
+            <input name="recipient" type="email" required maxlength="254" size="32" value="${esc(status.mail_to)}" oninput="updateMailButtons(this.form)"></label>
+            <button>Empfänger speichern</button></form>
+            <p role="status"></p>`+(status.mail_ready?`
             <button onclick="sendAdminMail(this,'test')">Testmail senden</button>
             <button class="secondary" onclick="sendAdminMail(this,'reminder')">Fällige Sammelmail senden</button>
-            <p role="status"></p><small>Die Testmail enthält keine Teilnehmerdaten. Die Sammelmail enthält nur offene Wünsche mit Meldeschluss morgen und wird höchstens einmal pro Frist gesendet.</small>`:'E-Mail-Versand nicht eingerichtet.';
+            <br><small>Die Testmail enthält keine Teilnehmerdaten. Die Sammelmail enthält nur offene Wünsche mit Meldeschluss morgen und wird höchstens einmal pro Frist gesendet.</small>`:'E-Mail-Versand nicht eingerichtet.');
+        updateMailButtons(mail.querySelector('form'));
     }
     const last=status.last_import?new Date(status.last_import).toLocaleString('de-DE',{timeZone:'Europe/Berlin'}):'Noch kein erfolgreicher Import';
     panel.innerHTML=`<p>Letzter erfolgreicher Import: <strong>${esc(last)}</strong></p>

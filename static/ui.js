@@ -8,7 +8,14 @@ function toggleLevel(box){
 function categories(){
     return `<fieldset class="levels"><legend>Kategorie · Mehrfachauswahl</legend>
         ${levels.map(l=>`<label class="tag level-${l}"><input type="checkbox" value="${l}" onchange="toggleLevel(this)" ${selectedLevels.has(l)?'checked':''}>${l}</label>`).join('')}
-        <button type="button" class="secondary" onclick="selectedLevels.clear();render()">Alle Kategorien</button></fieldset>`;
+        <button type="button" class="secondary" onclick="selectedLevels.clear();render()">Alle Kategorien</button>
+        <button type="button" class="secondary" aria-expanded="false" aria-controls="levelHelp"
+            onclick="const help=document.getElementById('levelHelp');help.hidden=!help.hidden;this.setAttribute('aria-expanded',String(!help.hidden))">Level erklärt</button>
+        <div id="levelHelp" hidden>Die Level reichen von E bis A.
+            <ul><li><strong>E und D</strong> für Einsteiger</li>
+            <li><strong>C</strong> für Fortgeschrittene</li>
+            <li><strong>B und A</strong> für Profis</li></ul>
+        </div></fieldset>`;
 }
 function deadlineLabel(date,now=new Date()){
     if(!date)return '<span class="tag">Meldeschluss unbekannt</span>';
@@ -250,19 +257,40 @@ function pendingCount(){
     return rs.filter(r=>r.status==='Möchte spielen').length;
 }
 
+function updateMailButtons(form){
+    const input=form.elements.recipient;
+    const changed=input.value!==input.defaultValue;
+    form.querySelector('button').disabled=!changed;
+    form.parentElement.querySelectorAll(':scope > button').forEach(b=>b.disabled=changed||!input.value);
+}
+async function saveRecipient(form){
+    const input=form.elements.recipient;
+    const notice=form.parentElement.querySelector('[role=status]');
+    input.readOnly=true;
+    form.querySelector('button').disabled=true;
+    try{
+        const result=await api('admin/mail-recipient',{recipient:input.value});
+        input.defaultValue=input.value=result.mail_to;
+        notice.textContent='Empfänger gespeichert.';
+    }catch(error){notice.textContent=error.message}
+    finally{input.readOnly=false;updateMailButtons(form)}
+}
 async function sendAdminMail(button,mode){
     const panel=button.closest('section');
+    const input=panel.querySelector('input[name=recipient]');
     const buttons=panel.querySelectorAll('button');
     const notice=panel.querySelector('[role=status]');
-    if(mode==='reminder'&&!confirm('Offene Meldungen mit Meldeschluss morgen jetzt an '+panel.querySelector('strong').textContent+' senden?'))return;
+    if(mode==='reminder'&&!confirm('Offene Meldungen mit Meldeschluss morgen jetzt an '+input.defaultValue+' senden?'))return;
+    input.readOnly=true;
     buttons.forEach(b=>b.disabled=true);
     notice.textContent='Versand wird geprüft …';
     try{
-        const result=await api('admin/mail/'+mode,{});
+        const result=await api('admin/mail/'+mode,{recipient:input.defaultValue});
         notice.textContent=result.message;
     }catch(error){
         notice.textContent=error.message;
     }finally{
-        buttons.forEach(b=>b.disabled=false);
+        input.readOnly=false;
+        updateMailButtons(input.form);
     }
 }
