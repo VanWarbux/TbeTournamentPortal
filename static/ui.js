@@ -19,8 +19,9 @@ function deadlineLabel(date,now=new Date()){
     return `<span class="tag ${color}">Meldeschluss ${esc(date.split('-').reverse().join('.'))} · ${hint}</span>`;
 }
 function trip(t){
-    if(t.minutes==null)return 'Fahrzeit unbekannt';
-    return `${t.minutes} Min.${t.distance_km==null?'':' · '+t.distance_km.toLocaleString('de-DE')+' km'}`;
+    const duration=t.minutes==null?'Fahrzeit unbekannt':t.minutes+' Min.';
+    const distance=t.distance_km==null?'':' · '+t.distance_km.toLocaleString('de-DE')+' km';
+    return `<span title="Ab Eltville">${esc(duration+distance)}</span>`;
 }
 function disciplines(t,age){
     return discs.filter(d=>t.competitions.some(c=>c.age===age&&c.discipline===d));
