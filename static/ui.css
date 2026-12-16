@@ -65,3 +65,36 @@ article:focus,[id^="meldungen-"]:focus{outline:2px solid #326644;outline-offset:
 .copy-action{display:grid;justify-items:start;gap:4px}
 .copy-action button{margin:0;max-width:100%}
 #whatsapp:not(:empty){background:#edf6ef;padding:12px;border-radius:6px}
+
+header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+.theme-switch{display:inline-flex;align-items:center;gap:9px;cursor:pointer;padding:9px 0}
+.theme-switch input{appearance:none;cursor:pointer;width:40px;height:24px;padding:2px;margin:0;border:1px solid #b2cabc;border-radius:20px;background:#102e22}
+.theme-switch input::before{content:"";display:block;width:18px;height:18px;background:white;border-radius:50%}
+.theme-switch input:checked{background:#89e5b3}
+.theme-switch input:checked::before{transform:translateX(16px);background:#103326}
+.theme-switch input:focus-visible{outline:2px solid white;outline-offset:3px}
+
+html.dark{color-scheme:dark;background:#101815}
+.dark body{background:#101815;color:#edf5ef}
+.dark header{background:#193d30}
+.dark :is(article,section){background:#1b2823;border-color:#374c42}
+.dark :is(td,th,.personal li,.upcoming li+li,.pending-group,.signup-row+.signup-row,.event-details,#whatsapp:not(:empty)){border-color:#40564b}
+.dark main :is(input,textarea,select){background:#111c17;color:#edf5ef;border-color:#637b6f;accent-color:#83dcae}
+.dark :is(small,.journey,.disclaimer){color:#bbcec3}
+.dark :is(a,.schedule strong,.event-jump,.event-details summary){color:#96e6bc}
+.dark :is(.event-jump:hover,.pending-group li:nth-child(odd),.signups,#whatsapp:not(:empty)){background:#263b32}
+.dark button{border-color:#628573}
+.dark button:where(:not(.secondary,.withdraw,.event-jump,:disabled)){background:#286c4b}
+.dark .secondary{background:#40564c}
+.dark .withdraw{background:#392225;color:#ffbaba;border-color:#a36669}
+.dark .withdraw:hover{background:#562d31}
+.dark .error{color:#ffaaaa}
+.dark .tag{background:#34463e;color:#e0ede6}
+.dark .level-E,.dark .early{background:#164b34;color:#9af3bc}
+.dark .level-D{background:#193e64;color:#a6d4ff}
+.dark .level-C{background:#472e60;color:#e2baff}
+.dark .level-B{background:#583416;color:#ffc48d}
+.dark .level-A{background:#59233e;color:#ffb0d1}
+.dark .soon{background:#514414;color:#ffe480}
+.dark .urgent{background:#61262b;color:#ffb9b9}
+.dark :is(article,[id^="meldungen-"]):focus{outline-color:#96e6bc}
