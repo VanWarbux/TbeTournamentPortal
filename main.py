@@ -12,7 +12,14 @@ from pathlib import Path
 from fastapi import UploadFile
 import csv
 
-engine=create_engine(URL.create('postgresql+psycopg',username='postgres',password=os.environ['DB_PASSWORD'],host=os.getenv('DB_HOST','localhost'),database='portal'),pool_pre_ping=True)
+from sqlalchemy.engine import make_url
+
+if os.getenv('DATABASE_URL'):
+    database = make_url(os.environ['DATABASE_URL']).set(drivername='postgresql+psycopg')
+else:
+    database = URL.create('postgresql+psycopg', username='postgres', password=os.environ['DB_PASSWORD'],
+                          host=os.getenv('DB_HOST','localhost'), database='portal')
+engine = create_engine(database, pool_pre_ping=True)
 ph=PasswordHasher(); signer=URLSafeTimedSerializer(os.environ['SESSION_SECRET']); lock=threading.Lock(); attempts={}
 def query(sql, **params):
     with engine.begin() as c:
@@ -60,6 +67,11 @@ async def lifespan(app):
         start_import(source.read_bytes())
     yield
 app=FastAPI(lifespan=lifespan)
+@app.get('/healthz')
+def health():
+    query('SELECT 1')
+    return {'ok': True}
+
 @app.middleware('http')
 async def csrf(request,call_next):
     if request.method not in ('GET','HEAD','OPTIONS'):
