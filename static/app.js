@@ -8,16 +8,11 @@ function auth(reg=false){root.innerHTML=`<section><h2>${reg?'Registrierung':'Anm
 async function boot(){try{me=await api('me')}catch{auth();return}await refresh()}
 async function refresh(){[ts,rs]=await Promise.all([api('tournaments'),api('registrations')]);render()}
 function link(url,label){try{let u=new URL(url);if(!['http:','https:'].includes(u.protocol))return '';return `<a target="_blank" rel="noopener" href="${esc(u.href)}">${label}</a>`}catch{return ''}}
-function render(){root.innerHTML=`<section>Hallo ${esc(me.first)} ${esc(me.last)} <button onclick="mine=false;render()">Alle Turniere</button><button onclick="mine=true;render()">Meine Turniere</button><button class="secondary" onclick="act(async()=>{await api('logout',{});auth()})">Abmelden</button>${me.admin?'<button onclick="admin()">Administration</button>':''}</section><section><input placeholder="Name oder Ort" value="${esc(filter)}" onchange="filter=this.value;render()"><select onchange="ageFilter=this.value;render()"><option value="">Alle Altersklassen</option>${opts(ages,ageFilter)}</select><select onchange="discFilter=this.value;render()"><option value="">Alle Disziplinen</option>${opts(discs,discFilter)}</select><label>Fahrzeit unter <input type="number" min="1" max="120" value="${limit}" onchange="limit=Math.min(120,Number(this.value));render()" style="width:65px"> Min.</label>${categories()}</section><div id="list"></div>`;
+function render(){root.innerHTML=`<section>Hallo ${esc(me.first)} ${esc(me.last)} <button onclick="mine=false;render()">Alle Turniere</button><button onclick="mine=true;render()">Meine Turniere</button><button class="secondary" onclick="act(async()=>{await api('logout',{});auth()})">Abmelden</button>${me.admin?'<button onclick="admin()">Administration</button>':''}</section>`;if(mine){root.insertAdjacentHTML('beforeend',personalView());return}root.insertAdjacentHTML('beforeend',`<section><input placeholder="Name oder Ort" value="${esc(filter)}" onchange="filter=this.value;render()"><select onchange="ageFilter=this.value;render()"><option value="">Alle Altersklassen</option>${opts(ages,ageFilter)}</select><select onchange="discFilter=this.value;render()"><option value="">Alle Disziplinen</option>${opts(discs,discFilter)}</select><label>Fahrzeit unter <input type="number" min="1" max="120" value="${limit}" onchange="limit=Math.min(120,Number(this.value));render()" style="width:65px"> Min.</label>${categories()}</section><div id="list"></div>`);
 let visible=ts.filter(matches);
 document.querySelector('#list').innerHTML=visible.map(t=>{let regs=rs.filter(r=>r.tournament_id===t.id);return `<article><h3>${level(t)?`<span class="tag level-${level(t)}">${esc(t.category)}</span>`:""} ${esc(t.name)} ${t.recommended?'★':''}</h3><div class="meta"><small>${esc(t.dates)} · ${esc(t.place)} · ${trip(t)} ${t.hidden?'· Ausgeblendet':''}</small>${deadlineLabel(t.deadline)}</div><p>${link(t.tournament_link||t.source,'DBV')} ${link(t.pdf,'Ausschreibung')} ${esc(t.note)}</p><div class="scroll"><table><tr><th>AK</th><th>Disziplin</th><th>Tag / Start</th><th>Feld</th></tr>${t.competitions.filter(c=>(!ageFilter||c.age===ageFilter)&&(!discFilter||c.discipline===discFilter)).map(c=>`<tr title="${esc(c.evidence)}"><td>${esc(c.age)}</td><td>${esc(c.discipline)} ${esc(c.gender)}</td><td>${scheduleCell(t,c)}</td><td>${esc(c.field_size??'Nicht angegeben')} ${esc(c.field_unit)}</td></tr>`).join('')}</table></div>${registrationForm(t)}<div id="meldungen-${t.id}">${registrationList(regs,t.id)}</div>${me.admin?`<button onclick="edit(${t.id})">Bearbeiten</button>`:''}</article>`}).join('')||'<section>Keine passenden Turniere. Der Import kann noch ausstehen.</section>'}
 function register(form,id){act(async()=>{await api('registration',{...Object.fromEntries(new FormData(form)),tournament_id:id});await refresh()})}
 function changeReg(i,remove,status){act(async()=>{await api('registration',{...rs[i],remove,status});await refresh()})}
-async function uploadCsv(form){
-    const response=await fetch('/api/admin/import',{method:'POST',headers:{'X-Portal':'1'},body:new FormData(form)});
-    if(!response.ok)throw Error((await response.json()).detail||'Upload fehlgeschlagen');
-    await admin();
-}
 async function showImport(){
     const panel=document.querySelector('#importStatus');
     if(!panel)return;
@@ -27,14 +22,12 @@ async function showImport(){
     panel.innerHTML=`<p>Letzter erfolgreicher Import: <strong>${esc(last)}</strong></p>
         <p>Spätestes Startdatum im letzten Import: ${esc(status.last_start||'–')}</p>
         <p>${status.running?'Import läuft …':esc(status.import_status)}</p>`;
-    document.querySelector('#csvUpload button').disabled=status.running;
+
     if(status.running)setTimeout(()=>act(showImport),2000);
 }
 async function admin(){await act(async()=>{let users=await api('admin/users');root.innerHTML=`<section><button onclick="act(refresh)">Zurück</button><h2>Administration</h2>
 <h3>Turnierimport</h3><div id="importStatus" aria-live="polite"></div>
-<form id="csvUpload" onsubmit="event.preventDefault();act(()=>uploadCsv(this))">
-<label>Turniere.csv <input type="file" name="file" accept=".csv,text/csv" required></label>
-<button>CSV importieren</button></form>
+<p>Automatische Aktualisierung bei einer geänderten Turniere.csv auf GitHub (main).</p>
 <button onclick="edit()">Turnier manuell anlegen</button><form onsubmit="event.preventDefault();act(async()=>{await api('admin/code',{code:this.code.value});alert('Code geändert');this.reset()})"><input name="code" type="password" placeholder="Neuer Vereinscode" minlength="8" required><button>Code ändern</button></form></section><section><h3>Benutzer</h3>${users.map(u=>`<p>${esc(u.first)} ${esc(u.last)} ${u.admin?'(Admin)':''} <button onclick="resetUser(${u.id})">Passwort setzen</button>${!u.admin?`<button onclick="deleteUser(${u.id})">Löschen</button>`:''}</p>`).join('')}</section>`;await showImport()})}
 function resetUser(id){let password=prompt('Neues Passwort');if(password)act(async()=>{await api('admin/user',{id,password});alert('Passwort gesetzt')})}
 function deleteUser(id){if(confirm('Konto und Teilnahmen löschen?'))act(async()=>{await api('admin/user',{id,delete:true});await admin()})}

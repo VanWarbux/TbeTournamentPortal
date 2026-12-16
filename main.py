@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from schedules import backfill_schedules
 from importer import run_import, parse, AGES
 from pathlib import Path
-from fastapi import UploadFile
+import hashlib
 import csv
 
 from sqlalchemy.engine import make_url
@@ -33,7 +33,7 @@ def initialize():
              THEN 'Möchte spielen' ELSE 'Gemeldet' END
              WHERE status IN ('Interessiert','Bestätigt','Zugelassen','Warteliste','Abgeschlossen')""")
     query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tournament_link TEXT, ADD COLUMN IF NOT EXISTS start_date DATE')
-    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION')
+    query('ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category TEXT, ADD COLUMN IF NOT EXISTS deadline DATE, ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS state TEXT')
     query('INSERT INTO settings VALUES (:k,:v) ON CONFLICT DO NOTHING',k='code',v=ph.hash(os.environ['REGISTRATION_CODE']))
     first=os.environ['ADMIN_FIRST']; last=os.environ['ADMIN_LAST']; query('INSERT INTO users(first,last,login,password,admin) VALUES (:f,:l,:n,:p,true) ON CONFLICT DO NOTHING',f=first,l=last,n=login(first,last),p=ph.hash(os.environ['ADMIN_PASSWORD']))
 def login(f,l): return ' '.join((f+' '+l).casefold().split())
@@ -42,7 +42,16 @@ def verify(h,p):
     except Exception: return False
 def job(data):
     try:
-        run_import(query, parse(data))
+        # Do network work before opening the write transaction.
+        pending = []
+        def stage(sql, **params):
+            if sql.startswith('SELECT'):
+                return query(sql, **params)
+            pending.append((text(sql), params))
+        run_import(stage, parse(data), hashlib.sha256(data).hexdigest())
+        with engine.begin() as conn:
+            for stmt, params in pending:
+                conn.execute(stmt, params)
     except (ValueError, csv.Error) as e:
         query("INSERT INTO settings VALUES ('import_status',:v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",v='CSV-Fehler: '+str(e)[:500])
     except Exception:
@@ -65,8 +74,11 @@ async def lifespan(app):
     initialize()
     backfill_schedules(query)
     source = Path(__file__).with_name('Turniere.csv')
-    if source.exists() and not query("SELECT value FROM settings WHERE key='last_import'"):
-        start_import(source.read_bytes())
+    if source.exists():
+        data = source.read_bytes()
+        if not query("SELECT 1 FROM settings WHERE key='csv_digest' AND value=:v",
+                     v=hashlib.sha256(data).hexdigest()):
+            start_import(data)
     yield
 app=FastAPI(lifespan=lifespan)
 @app.get('/healthz')
@@ -113,7 +125,14 @@ def logout():
 def me(r:Request): return user(r)
 @app.get('/api/tournaments')
 def tournaments(r:Request):
-    u=user(r); return query('SELECT * FROM tournaments'+('' if u['admin'] else ' WHERE hidden=false AND minutes<120')+' ORDER BY start_date ASC NULLS LAST,name,id')
+    u=user(r)
+    sql = 'SELECT * FROM tournaments t'
+    order = ' ORDER BY start_date ASC NULLS LAST,name,id'
+    if u['admin']:
+        return query(sql+order)
+    return query(sql+""" WHERE (hidden=false AND minutes<120) OR EXISTS (
+        SELECT 1 FROM registrations r WHERE r.tournament_id=t.id AND r.user_id=:uid
+        AND r.status!='Entfernt')"""+order,uid=u['id'])
 @app.get('/api/registrations')
 def registrations(r:Request):
     u=user(r)
@@ -135,7 +154,7 @@ def registration(r:Request,d:dict):
     u=user(r); tid=int(d['tournament_id']); age=d['age']; disc=d['discipline']; uid=int(d.get('user_id',u['id'])) if u['admin'] else u['id']
     if age not in AGES or disc not in ['Einzel','Doppel','Mixed']: raise HTTPException(400,'Ungültige Konkurrenz')
     t=query('SELECT * FROM tournaments WHERE id=:id',id=tid)
-    if not t or (not u['admin'] and (t[0]['hidden'] or t[0]['minutes'] is None or t[0]['minutes']>=120)): raise HTTPException(400,'Turnier nicht verfügbar')
+    if not t or (not d.get('remove') and not u['admin'] and (t[0]['hidden'] or t[0]['minutes'] is None or t[0]['minutes']>=120)): raise HTTPException(400,'Turnier nicht verfügbar')
     args=dict(u=uid,t=tid,a=age,d=disc)
     if d.get('remove') or (u['admin'] and d.get('status')):
         status = 'Entfernt' if d.get('remove') else d['status']
@@ -174,15 +193,6 @@ def code(r:Request,d:dict):
     user(r,True)
     if len(d['code'])<8: raise HTTPException(400,'Mindestens 8 Zeichen')
     query("UPDATE settings SET value=:v WHERE key='code'",v=ph.hash(d['code'])); return {'ok':True}
-@app.post('/api/admin/import')
-def start(r:Request,file:UploadFile):
-    user(r,True)
-    data = file.file.read(5*1024*1024+1)
-    if len(data)>5*1024*1024:
-        raise HTTPException(413,'CSV darf maximal 5 MB groß sein')
-    start_import(data)
-    return {'ok':True}
-
 @app.get('/api/admin/status')
 def status(r:Request):
     user(r,True)

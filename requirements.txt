@@ -6,6 +6,5 @@ argon2-cffi
 requests
 beautifulsoup4
 pymupdf
-openai
 python-multipart
 itsdangerous

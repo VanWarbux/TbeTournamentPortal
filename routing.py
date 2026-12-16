@@ -29,7 +29,7 @@ def request(session, method, path, **kwargs):
         delay = response.headers.get('Retry-After', '')
         time.sleep(min(int(delay), 65) if delay.isdigit() else (61 if response.status_code == 429 else 2**attempt))
 
-def calculate(rows, warnings, report=None):
+def calculate(rows, warnings, states=None):
     targets = list(dict.fromkeys(filter(None, map(destination, rows))))
     if not targets:
         return {}
@@ -58,8 +58,8 @@ def calculate(rows, warnings, report=None):
                             all(word in label for word in city.split()))
                 point = max(features, key=rank)
                 locations[address] = point['geometry']['coordinates']
-                if report:
-                    report(address, point['properties']['label'], locations[address])
+                if states is not None:
+                    states[address] = point['properties'].get('region')
             start = locations.pop(origin)
             for i in range(0, len(locations), 40):
                 names = list(locations)[i:i+40]

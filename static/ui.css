@@ -20,3 +20,16 @@ button:disabled{cursor:not-allowed;background:#65746b;opacity:.65}
 .schedule small:not(.tag){flex-basis:100%}
 .schedule .tag,.schedule a{font-size:.8rem}
 .schedule .tag{padding:3px 7px}
+
+.personal h3{margin-top:0;font-size:1.2rem;overflow-wrap:anywhere}
+.journey,.references,.personal li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.journey{color:#415c4c}
+.references{margin:12px 0;font-size:.92rem}
+.references .tag{margin-left:auto}
+.personal ul{padding:0;margin:0;list-style:none}
+.personal li{padding:10px 0;border-top:1px solid #dfe9df}
+.personal li:last-child{padding-bottom:0}
+.personal li div{flex:1;overflow-wrap:anywhere}
+.withdraw{background:white;color:#963434;border-color:#debaba;margin:0;font-size:.9rem}
+.withdraw:hover{background:#ffefef}
+@media(max-width:600px){.personal li div{flex-basis:100%}.references .tag{margin-left:0}.personal .withdraw{margin-left:auto}.journey strong{flex-basis:100%}}

@@ -48,7 +48,7 @@ function registrationForm(t){
         <input hidden disabled name="partner" placeholder="Partner (optional)"><button disabled>Teilnahmewunsch</button></form>`;
 }
 function matches(t){
-    return (!selectedLevels.size||selectedLevels.has(level(t))) &&
+    return (me.admin||!t.hidden) && (!selectedLevels.size||selectedLevels.has(level(t))) &&
         (!mine||rs.some(r=>r.status!=='Entfernt'&&r.user_id===me.id&&r.tournament_id===t.id)) &&
         `${t.name} ${t.place}`.toLowerCase().includes(filter.toLowerCase()) &&
         (t.minutes===null?me.admin:t.minutes<limit) &&
@@ -103,4 +103,30 @@ function scheduleCell(t,c){
         ${note?`<small>${esc(note)}</small>`:''}
         ${source}
     </div>`;
+}
+
+function personalView(){
+    const groups=new Map();
+    rs.forEach((r,i)=>{
+        if(r.user_id!==me.id||r.status==='Entfernt')return;
+        if(!groups.has(r.tournament_id))groups.set(r.tournament_id,[]);
+        groups.get(r.tournament_id).push({r,i});
+    });
+    const events=ts.filter(t=>groups.has(t.id));
+    const cards=events.map(t=>{
+        const entries=groups.get(t.id).map(({r,i})=>{
+            const partner=r.discipline==='Einzel'?'':r.partner?.trim()?' mit '+esc(r.partner):' · Partner offen';
+            return `<li><div><strong>${esc(r.age)} · ${esc(r.discipline)}</strong>${partner}</div>
+                <span class="tag ${r.status==='Gemeldet'?'early':'soon'}">${esc(r.status)}</span>
+                <button class="withdraw" onclick="changeReg(${i},true)" aria-label="${esc(r.age)} ${esc(r.discipline)} entfernen">Entfernen</button></li>`;
+        }).join('');
+        const links=[link(t.tournament_link||t.source,'DBV (turnier.de)'),link(t.pdf,'Ausschreibung')].filter(Boolean);
+        return `<article class="personal"><h3>${esc(t.name)}</h3>
+            <div class="journey"><strong>${esc(t.dates)}</strong>
+            <span>${esc(t.place||'Ort offen')}${t.state?' ('+esc(t.state)+')':''}</span>
+            <span>${trip(t)}</span></div>
+            <div class="references">${links.join(' · ')} ${deadlineLabel(t.deadline)}</div>
+            <ul>${entries}</ul></article>`;
+    }).join('');
+    return `<h2>Meine Turniere (${events.length})</h2>${cards||'<section>Du hast aktuell keine aktiven Meldungen. Unter „Alle Turniere“ kannst du einen Teilnahmewunsch eintragen.</section>'}`;
 }
