@@ -12,7 +12,7 @@ function categories(){
 }
 function deadlineLabel(date,now=new Date()){
     if(!date)return '<span class="tag">Meldeschluss unbekannt</span>';
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(now);
+    const today=berlinToday(now);
     const days=(Date.parse(date)-Date.parse(today))/86400000;
     const hint=days<0?'abgelaufen':days===0?'heute':days===1?'morgen':`noch ${days} Tage`;
     const color=days<3?'urgent':days<=7?'soon':'early';
@@ -58,16 +58,27 @@ function matches(t){
 function registrationList(regs,tid){
     const pending=regs.filter(r=>r.status==='Möchte spielen').length;
     const action=me.admin?`<button onclick="markRegistered(this,${tid})" ${pending?'':'disabled'}>Alle offenen Meldungen als gemeldet markieren (${pending})</button><span role="status"></span>`:'';
-    const active=regs.filter(r=>r.status!=='Entfernt').length;
-    return `<details open><summary>${active} aktive Meldungen</summary>${action}${regs.map(r=>{
+    const active=regs.filter(r=>r.status!=='Entfernt');
+    const own=active.filter(r=>r.user_id===me.id);
+    const others=active.filter(r=>r.user_id!==me.id);
+    const removed=me.admin?regs.filter(r=>r.status==='Entfernt'):[];
+    function row(r){
         const i=rs.indexOf(r);
         const status=me.admin
             ?`<select aria-label="Meldestatus" onchange="changeReg(${i},false,this.value)">${opts(statuses,r.status)}</select>`
             :`<strong>${esc(r.status)}</strong>`;
         const remove=r.status!=='Entfernt' && (me.admin||r.user_id===me.id)
             ?`<button onclick="changeReg(${i},true)">Entfernen</button>`:'';
-        return `<p>${esc(r.first)} ${esc(r.last)} · ${esc(r.age)} ${esc(r.discipline)} ${esc(r.partner)} · ${status} ${remove}</p>`;
-    }).join('')}</details>`;
+        const name=r.user_id===me.id&&!removed.includes(r)?'':esc(r.first)+' '+esc(r.last)+' · ';
+        const partner=r.discipline!=='Einzel'&&r.partner?' mit '+esc(r.partner):'';
+        return `<div class="signup-row"><span>${name}${esc(r.age)} · ${esc(r.discipline)}${partner}</span>${status}${remove}</div>`;
+    }
+    return `<div class="signups"><h4>Meine Anmeldungen (${own.length})</h4>
+        ${own.map(row).join('')||'<small>Noch keine eigene Anmeldung.</small>'}</div>
+        <details class="other-signups" open><summary>Meldungen anderer Spieler (${others.length})</summary>
+        ${others.map(row).join('')||'<small>Keine weiteren Meldungen.</small>'}</details>
+        ${removed.length?`<details><summary>Entfernte Meldungen (${removed.length})</summary>${removed.map(row).join('')}</details>`:''}
+        ${action}`;
 }
 function markRegistered(button,tid){
     act(async()=>{
@@ -141,17 +152,60 @@ function personalView(){
 function levelBadge(t){
     return level(t)?`<span class="tag level-${level(t)}">${esc(t.category)}</span> `:'';
 }
-function upcomingRankings(now=new Date()){
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(now);
-    const last=new Date(Date.parse(today)+21*86400000).toISOString().slice(0,10);
-    const events=ts.filter(t=>!t.hidden && (me.admin||(t.minutes!=null&&t.minutes<120))
-        && t.event_type==='Rangliste' && t.start_date>=today && t.start_date<=last && t.deadline>=today);
+function berlinToday(now){
+    return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(now);
+}
+function plusDays(date,days){
+    return new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
+}
+function openEvents(today,publicOnly=false){
+    return ts.filter(t=>!t.hidden && t.start_date>=today && t.deadline>=today &&
+        ((!publicOnly && me.admin)||(t.minutes!=null && t.minutes<120)));
+}
+function upcomingDeadlines(now=new Date()){
+    const today=berlinToday(now), last=plusDays(today,3);
+    const events=openEvents(today).filter(t=>t.deadline<=last)
+        .sort((a,b)=>a.deadline.localeCompare(b.deadline));
     const items=events.map(t=>`<li><button class="event-jump" onclick="jumpToEvent(${t.id})">
         <time datetime="${t.start_date}">${esc(t.start_date.split('-').reverse().join('.'))}</time>
         <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place||'Ort offen')}</span>
         ${deadlineLabel(t.deadline,now)}</button></li>`).join('');
-    return `<section class="upcoming"><h3>Ranglisten der nächsten 3 Wochen</h3>
-        ${items?`<ul>${items}</ul>`:'<small>Keine Ranglisten mit bekanntem, noch offenem Meldeschluss.</small>'}</section>`;
+    return `<section class="upcoming"><div class="deadline-head"><h3>Meldeschluss in den nächsten 3 Tagen</h3>
+        <button onclick="showTemplate()" aria-controls="whatsapp">WhatsApp-Vorlage · 30 Tage</button></div>
+        ${items?`<ul>${items}</ul>`:'<small>Heute und in den nächsten drei Tagen endet keine bekannte Meldefrist.</small>'}
+        <div id="whatsapp" hidden></div></section>`;
+}
+function whatsappText(now=new Date()){
+    const today=berlinToday(now),last=plusDays(today,30);
+    const events=openEvents(today,true).filter(t=>t.start_date<=last)
+        .sort((a,b)=>a.start_date.localeCompare(b.start_date));
+    if(!events.length)return '';
+    const lines=events.map(t=>`• ${t.dates} · ${t.name} · ${t.place||'Ort offen'}\n  Meldeschluss: ${t.deadline.split('-').reverse().join('.')}`);
+    return ['🏸 *Offene Turniere der nächsten 30 Tage*',...lines,
+        'Wer möchte mitspielen? Tragt euren Wunsch bitte rechtzeitig im Turnierportal ein: '+location.origin+'/'].join('\n\n');
+}
+function showTemplate(){
+    const panel=document.getElementById('whatsapp');
+    const text=whatsappText();
+    panel.hidden=false;
+    panel.innerHTML=(text?`<label>WhatsApp-Text für Vereinsmitglieder
+        <textarea id="draft"></textarea></label>
+        <button onclick="copyTemplate()">Text kopieren</button>`:
+        '<p>Für die nächsten 30 Tage gibt es keine offenen Turniere in der Mitgliederansicht.</p>')+
+        '<button class="secondary" onclick="this.parentElement.hidden=true">Schließen</button> <span role="status"></span>';
+    if(text)panel.querySelector('textarea').value=text;
+}
+async function copyTemplate(){
+    const draft=document.getElementById('draft');
+    const status=document.querySelector('#whatsapp [role=status]');
+    try{
+        await navigator.clipboard.writeText(draft.value);
+        status.textContent='Text kopiert';
+    }catch{
+        draft.focus();
+        draft.select();
+        status.textContent='Text ist markiert. Bitte manuell kopieren.';
+    }
 }
 function jumpToEvent(id,registrations=false){
     mine=false;
