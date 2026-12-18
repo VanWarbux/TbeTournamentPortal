@@ -50,7 +50,7 @@ article:focus,[id^="meldungen-"]:focus{outline:2px solid #326644;outline-offset:
 .disclaimer{margin:12px 4px;padding:4px 12px;border-left:3px solid #799a83;color:#405b4c;font-size:.92rem;line-height:1.5}
 .deadline-head,.signup-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
 #whatsapp:not(:empty){border-top:1px solid #dce5dc;margin-top:12px;padding-top:12px}
-#draft{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:8px 0;min-height:14rem;line-height:1.45}
+.draft{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:8px 0;min-height:14rem;line-height:1.45}
 .signups{border-left:3px solid #397456;background:#f2f8f3;padding:10px 12px;margin:12px 0}
 .signups h4{margin:0 0 4px}
 .other-signups{margin:10px 0 16px}

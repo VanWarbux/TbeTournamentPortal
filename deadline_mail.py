@@ -27,15 +27,19 @@ def pending(conn, deadline):
     return list(conn.execute(stmt, {'deadline': deadline}).mappings())
 
 
-def message(rows, deadline, sender, recipient):
+def message(rows, deadline, sender, recipient, final=False):
     day = deadline.strftime('%d.%m.%Y')
     mail = EmailMessage()
     mail['From'] = sender
     mail['To'] = recipient
     mail['Subject'] = f'Turnierportal | Offene Meldungen ({len(rows)}) | Meldeschluss {day}'
     mail['Date'] = formatdate(localtime=True)
-    mail['Message-ID'] = f'<tbe-meldungen-{deadline.isoformat()}@{sender.split("@")[-1]}>'
-    lines = [f'Morgen, am {day}, endet die Meldefrist für folgende Teilnahmewünsche.']
+    suffix = '-final' if final else ''
+    if final:
+        mail.replace_header('Subject', 'Letzte Erinnerung | ' + mail['Subject'])
+    mail['Message-ID'] = f'<tbe-meldungen-{deadline.isoformat()}{suffix}@{sender.split("@")[-1]}>'
+    when = 'Heute' if final else 'Morgen'
+    lines = [f'{when}, am {day}, endet die Meldefrist für folgende Teilnahmewünsche.']
     previous = None
     for r in rows:
         if previous != r['id']:
@@ -60,11 +64,11 @@ def send(mail, credentials):
         client.close()
 
 
-def run(conn, today, recipient, deliver=None):
-    deadline = today + timedelta(days=1)
+def run(conn, today, recipient, deliver=None, final=False):
+    deadline = today if final else today + timedelta(days=1)
     if deliver:
         conn.execute(text('SELECT pg_advisory_xact_lock(74362907)'))
-        key = 'deadline_sent_' + deadline.isoformat()
+        key = ('deadline_final_' if final else 'deadline_sent_') + deadline.isoformat()
         if conn.execute(text('SELECT 1 FROM settings WHERE key=:key'), {'key': key}).first():
             return 'already sent'
     rows = pending(conn, deadline)
@@ -75,9 +79,9 @@ def run(conn, today, recipient, deliver=None):
     return f'deadline={deadline} pending={len(rows)} sent={bool(rows and deliver)}'
 
 
-def deliver_gmail(rows, deadline, recipient):
+def deliver_gmail(rows, deadline, recipient, final=False):
     credentials = json.load(sys.stdin)
-    send(message(rows, deadline, credentials['sender'], recipient), credentials)
+    send(message(rows, deadline, credentials['sender'], recipient, final), credentials)
 
 
 def send_manual(mode, recipient, credentials):
@@ -113,11 +117,15 @@ if __name__ == '__main__':
     mode.add_argument('--send-to')
     mode.add_argument('--preview-date', type=date.fromisoformat)
     args = parser.parse_args()
-    today = args.preview_date or datetime.now(BERLIN).date()
+    now = datetime.now(BERLIN)
+    today = args.preview_date or now.date()
+    final = bool(args.send_to and now.hour >= 22)
     try:
         with engine.begin() as conn:
             recipient = mail_recipient(conn, args.send_to) if args.send_to else None
-            result = run(conn, today, recipient, deliver_gmail if args.send_to else None)
+            def deliver(rows, day, address):
+                deliver_gmail(rows, day, address, final)
+            result = run(conn, today, recipient, deliver if args.send_to else None, final)
         print(result)
     except Exception as exc:
         print(f'Mail job failed: {type(exc).__name__}', file=sys.stderr)

@@ -48,10 +48,31 @@ function updatePartner(form){
     if(!paired)partner.value='';
     form.querySelector('button').disabled=!discipline.value;
 }
+function closed(until,now=Date.now()){
+    return !!until && Date.parse(until)<=now;
+}
+const contactCoach='Bitte melde dich direkt per WhatsApp beim Trainer.';
+function withdrawal(r,i,t){
+    if(!me.admin && (r.status==='Gemeldet'||closed(t.withdraw_until)))
+        return '<small>Abmeldung nur über den Trainer. '+contactCoach+'</small>';
+    return `<button class="withdraw" onclick="changeReg(${i},true)" data-withdraw="${me.admin?'':esc(t.withdraw_until)}" aria-label="${esc(r.age)} ${esc(r.discipline)} entfernen">Entfernen</button>`;
+}
+function refreshCutoffs(){
+    for(const el of document.querySelectorAll('[data-signup],[data-withdraw]')){
+        if(closed(el.dataset.signup||el.dataset.withdraw)){
+            const info=document.createElement('p');
+            info.textContent=(el.dataset.signup?'Online-Anmeldung geschlossen. ':'Abmeldung nur über den Trainer. ')+contactCoach;
+            el.replaceWith(info);
+        }
+    }
+}
+setInterval(refreshCutoffs,15000);
+document.addEventListener('visibilitychange',refreshCutoffs);
 function registrationForm(t){
+    if(closed(t.signup_until))return '<p>Online-Anmeldung geschlossen. '+contactCoach+'</p>';
     const available=ages.filter(a=>disciplines(t,a).length);
     if(!available.length)return '<p>Keine Konkurrenzen für einen Teilnahmewunsch verfügbar.</p>';
-    return `<form class="wish" onsubmit="event.preventDefault();register(this,${t.id})">
+    return `<form class="wish" data-signup="${esc(t.signup_until)}" onsubmit="event.preventDefault();register(this,${t.id})">
         <select required aria-label="Altersklasse" name="age" onchange="updateDisciplines(this.form,${t.id})"><option value="">Altersklasse wählen</option>${opts(available)}</select>
         <select required aria-label="Disziplin" name="discipline" disabled onchange="updatePartner(this.form)"><option value="">Disziplin wählen</option></select>
         <input hidden disabled name="partner" aria-label="Partner" placeholder="Vorname des Partners (Verein bei fremden Spielern)" maxlength="150" pattern=".*\\S.*" title="Bitte gib den Vornamen des Partners an."><button disabled>Teilnahmewunsch</button></form>`;
@@ -76,7 +97,7 @@ function registrationList(regs,tid){
             ?`<select aria-label="Meldestatus" onchange="changeReg(${i},false,this.value)">${opts(statuses,r.status)}</select>`
             :`<strong>${esc(r.status)}</strong>`;
         const remove=r.status!=='Entfernt' && (me.admin||r.user_id===me.id)
-            ?`<button onclick="changeReg(${i},true)">Entfernen</button>`:'';
+            ?withdrawal(r,i,ts.find(t=>t.id===tid)):'';
         const name=r.user_id===me.id&&!removed.includes(r)?'':esc(r.first)+' '+esc(r.last)+' · ';
         const partner=r.discipline!=='Einzel'&&r.partner?' mit '+esc(r.partner):'';
         return `<div class="signup-row"><span>${name}${esc(r.age)} · ${esc(r.discipline)}${partner}</span>${status}${remove}</div>`;
@@ -144,7 +165,7 @@ function personalView(){
             const partner=r.discipline==='Einzel'?'':r.partner?.trim()?' mit '+esc(r.partner):' · Partner offen';
             return `<li><div><strong>${esc(r.age)} · ${esc(r.discipline)}</strong>${partner}</div>
                 <span class="tag ${r.status==='Gemeldet'?'early':'soon'}">${esc(r.status)}</span>
-                <button class="withdraw" onclick="changeReg(${i},true)" aria-label="${esc(r.age)} ${esc(r.discipline)} entfernen">Entfernen</button></li>`;
+                ${withdrawal(r,i,t)}</li>`;
         }).join('');
         const links=[link(t.tournament_link||t.source,'DBV (turnier.de)'),link(t.pdf,'Ausschreibung')].filter(Boolean);
         return `<article class="personal"><h3>${levelBadge(t)}${esc(t.name)}</h3>
@@ -177,7 +198,7 @@ function upcomingDeadlines(now=new Date()){
     const items=events.map(t=>`<li><button class="event-jump" onclick="jumpToEvent(${t.id})">
         <time datetime="${t.start_date}">${esc(t.start_date.split('-').reverse().join('.'))}</time>
         <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place||'Ort offen')}</span>
-        ${deadlineLabel(t.deadline,now)}</button></li>`).join('');
+        ${deadlineLabel(t.deadline,now)}</button>${singleButton(t)}</li>`).join('');
     return `<section class="upcoming"><div class="deadline-head"><h3>Meldeschluss in den nächsten 3 Tagen</h3>
         ${me.admin?templateButton(now):''}</div>
         ${me.admin?'<div id="whatsapp" role="status"></div>':''}
@@ -186,7 +207,7 @@ function upcomingDeadlines(now=new Date()){
 }
 function templateEvents(now=new Date()){
     const today=berlinToday(now),last=plusDays(today,30);
-    const open=openEvents(today,true).sort((a,b)=>a.start_date.localeCompare(b.start_date));
+    const open=openEvents(today,true).filter(t=>!closed(t.signup_until,now)).sort((a,b)=>a.start_date.localeCompare(b.start_date));
     const events=open.filter(t=>t.start_date<=last);
     if(events.length||!open.length)return {events,next:false};
     return {events:open.filter(t=>t.start_date===open[0].start_date),next:true};
@@ -207,10 +228,27 @@ function whatsappText(now=new Date()){
     return [title,...lines,
         'Wer möchte mitspielen? Tragt euren Wunsch bitte rechtzeitig im Turnierportal ein: '+location.origin+'/'].join('\n\n');
 }
-async function copyTemplate(){
+function singleTemplate(t){
+    return `⚠️ Meldefrist für folgendes Turnier endet bald:
+
+• ${t.dates} · ${t.name} · ${t.place||'Ort offen'}
+  Meldeschluss: *${t.deadline.split('-').reverse().join('.')}*
+
+Wer möchte mitspielen? Tragt euren Wunsch bitte noch im Turnierportal ein.`;
+}
+function singleButton(t){
+    if(!me.admin||!t.deadline||closed(t.signup_until))return '';
+    return `<span><button type="button" class="secondary" onclick="copyTemplate(this,${t.id})">WhatsApp-Vorlage kopieren</button><span role="status"></span></span>`;
+}
+async function copyTemplate(button,id){
     if(!me.admin)return;
-    const panel=document.getElementById('whatsapp');
-    const text=whatsappText();
+    const panel=button?button.nextElementSibling:document.getElementById('whatsapp');
+    const t=button&&ts.find(event=>event.id===id);
+    if(button&&(!t||closed(t.signup_until))){
+        panel.textContent='Online-Anmeldung geschlossen.';
+        return;
+    }
+    const text=button?singleTemplate(t):whatsappText();
     if(!text){
         panel.textContent='Keine offenen Turniere für Mitglieder in den nächsten 30 Tagen. Zwischenablage unverändert.';
         return;
@@ -219,7 +257,7 @@ async function copyTemplate(){
         await navigator.clipboard.writeText(text);
         panel.textContent='WhatsApp-Vorlage in die Zwischenablage kopiert.';
     }catch{
-        panel.innerHTML='<label>Automatisches Kopieren blockiert. Bitte den markierten Text manuell kopieren.<textarea id="draft" readonly></textarea></label>';
+        panel.innerHTML='<label>Automatisches Kopieren blockiert. Bitte den markierten Text manuell kopieren.<textarea class="draft" readonly></textarea></label>';
         const draft=panel.querySelector('textarea');
         draft.value=text;
         draft.focus();
@@ -248,7 +286,8 @@ function openRequests(){
             <span>${esc(r.age)} · ${esc(r.discipline)}${r.partner?' mit '+esc(r.partner):''}</span></li>`).join('');
         return `<div class="pending-group"><button class="event-jump" onclick="jumpToEvent(${t.id},true)">
             <span>${levelBadge(t)}${esc(t.name)} · ${esc(t.place)} · ${esc(t.dates)}</span>
-            ${deadlineLabel(t.deadline)}</button><ul>${entries}</ul>
+            ${deadlineLabel(t.deadline)}</button>
+            ${link(t.tournament_link||t.source,"DBV (turnier.de)")} ${singleButton(t)}<ul>${entries}</ul>
             <button onclick="markRegistered(this,${t.id})">Als gemeldet markieren (${wishes.length})</button></div>`;
     }).join('');
     return `<h3>Offene Anmeldewünsche (${pendingCount()})</h3>${cards||'<small>Keine offenen Anmeldewünsche.</small>'}`;

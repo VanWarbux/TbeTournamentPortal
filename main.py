@@ -136,10 +136,31 @@ def logout():
 def me(r:Request): return user(r)
 ELIGIBLE = "lower(trim(coalesce(event_type,''))) <> 'meisterschaft' OR upper(trim(coalesce(organizer,''))) = 'HES'"
 
+def limits():
+    rows = query("SELECT value FROM settings WHERE key='registration_limits'")
+    return json.loads(rows[0]['value']) if rows else {'signup':6, 'withdraw':24}
+
+@app.post('/api/admin/limits')
+def save_limits(r:Request, d:dict):
+    user(r,True)
+    values = {k:d.get(k) for k in ('signup','withdraw')}
+    if any(type(v) is not int or not 0 <= v <= 8760 for v in values.values()):
+        raise HTTPException(400,'Bitte gib ganze Stunden zwischen 0 und 8760 ein.')
+    query("INSERT INTO settings (key,value) VALUES ('registration_limits',:v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",v=json.dumps(values))
+    return values
+
+# CSV deadlines include the entire local calendar day.
+END_SQL = "((deadline + 1)::timestamp AT TIME ZONE 'Europe/Berlin')"
+def cutoff(hours):
+    return f"({END_SQL} - make_interval(hours => {hours}))"
+
 @app.get('/api/tournaments')
 def tournaments(r:Request):
     u=user(r)
-    sql = f'SELECT * FROM tournaments t WHERE ({ELIGIBLE})'
+    hours = limits()
+    sql = f"""SELECT t.*, {cutoff(hours['signup'])} AS signup_until,
+              {cutoff(hours['withdraw'])} AS withdraw_until
+              FROM tournaments t WHERE ({ELIGIBLE})"""
     order = ' ORDER BY start_date ASC NULLS LAST,name,id'
     if u['admin']:
         return query(sql+order)
@@ -177,9 +198,9 @@ def registration(r:Request,d:dict):
         sql = """UPDATE registrations AS reg SET status=:s
                  WHERE user_id=:u AND tournament_id=:t AND age=:a AND discipline=:d"""
         if not u['admin']:
-            sql += """ AND reg.status='Möchte spielen' AND EXISTS (
+            sql += f""" AND reg.status='Möchte spielen' AND EXISTS (
                 SELECT 1 FROM tournaments WHERE id=reg.tournament_id
-                AND (deadline IS NULL OR deadline > (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Berlin')::date))"""
+                AND (deadline IS NULL OR {cutoff(limits()['withdraw'])} > CURRENT_TIMESTAMP))"""
         if not query(sql+' RETURNING 1',**args,s=status):
             raise HTTPException(409,CONTACT_TRAINER if not u['admin'] else 'Meldung nicht gefunden')
     else:
@@ -191,12 +212,13 @@ def registration(r:Request,d:dict):
             if not isinstance(name, str) or not name.strip():
                 raise HTTPException(400,'Bitte gib den Vornamen des Partners an.')
             partner = name.strip()[:150]
-        saved=query("""INSERT INTO registrations VALUES (:u,:t,:a,:d,:p,'Möchte spielen')
+        saved=query(f"""INSERT INTO registrations SELECT :u,:t,:a,:d,:p,'Möchte spielen'
+                       FROM tournaments WHERE id=:t AND (deadline IS NULL OR {cutoff(limits()['signup'])} > CURRENT_TIMESTAMP)
                        ON CONFLICT(user_id,tournament_id,age,discipline)
                        DO UPDATE SET partner=excluded.partner,status=excluded.status
                        WHERE registrations.status!='Gemeldet' RETURNING 1""",**args,p=partner)
         if not saved:
-            raise HTTPException(409,CONTACT_TRAINER)
+            raise HTTPException(409,'Online-Anmeldung nicht möglich. Bitte melde dich direkt per WhatsApp beim Trainer.')
     return {'ok':True}
 @app.get('/api/admin/users')
 def users(r:Request): user(r,True); return query('SELECT id,first,last,admin FROM users ORDER BY last,first')
@@ -295,7 +317,7 @@ def status(r:Request):
     user(r,True)
     running = lock.locked()
     values = query("SELECT key,value FROM settings WHERE key IN ('import_status','last_import','last_start')")
-    return {'mail_to':current_recipient(),'mail_ready':MAIL_FILE.is_file(),'running':running, **{x['key']:x['value'] for x in values}}
+    return {'limits':limits(),'mail_to':current_recipient(),'mail_ready':MAIL_FILE.is_file(),'running':running, **{x['key']:x['value'] for x in values}}
 @app.post('/api/admin/tournament')
 def edit(r:Request,d:dict):
     user(r,True)
